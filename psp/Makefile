@@ -1,0 +1,14 @@
+# PSP build. Run from the repo root with `make psp` (uses the pspdev Docker image),
+# or here with the pspdev toolchain on PATH.
+TARGET = deck
+OBJS = src/main.o src/proto.o src/bench.o src/net_tcp.o src/config.o
+
+CFLAGS = -O2 -G0 -std=gnu99 -Wall -Wextra -Werror
+LIBS = -lpsppower -lpspwlan
+
+BUILD_PRX = 1
+EXTRA_TARGETS = EBOOT.PBP
+PSP_EBOOT_TITLE = Deck
+
+PSPSDK = $(shell psp-config --pspsdk-path)
+include $(PSPSDK)/lib/build.mak
