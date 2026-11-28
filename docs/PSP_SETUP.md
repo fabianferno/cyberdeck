@@ -50,10 +50,13 @@ Measures RTT and throughput from the real PSP so frame rate and chunk sizes can 
    `PSP/GAME/DECK/deck.cfg`:
 
    ```
-   host=192.168.1.115   # the Mac's LAN address
+   # host = the Mac's LAN address; profile = which saved network connection (1 = first)
+   host=192.168.1.115
    port=7879
-   profile=1            # which saved network connection (1 = first in Network Settings)
+   profile=1
    ```
+
+   Comments must be on their own line.
 4. On the PSP: create the Wi-Fi connection once under Settings → Network Settings →
    Infrastructure Mode, run ARK Loader if the PSP was powered off, then Game → Memory Stick → Deck.
 5. Results appear on screen and are appended to `PSP/GAME/DECK/bench.txt`.
