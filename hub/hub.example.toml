@@ -1,0 +1,16 @@
+# psp-deck hub configuration. Copy to hub.toml (git-ignored) and edit.
+
+# Address the hub listens on. Use 127.0.0.1:7878 for local development.
+listen = ":7878"
+
+# 32-byte pre-shared key, created with `go run ./hub genkey`.
+# Relative paths are resolved from this file's directory.
+psk_file = "deck.key"
+
+# Optional tuning; the values shown are the defaults.
+# handshake_timeout = "3s"    # drop connections that have not authenticated
+# idle_timeout      = "15s"   # drop connections with no traffic
+# write_timeout     = "15s"
+# handshake_burst   = 10      # handshake attempts per IP ...
+# handshake_window  = "10s"   # ... per window
+# max_bench_bytes   = 16777216
