@@ -1,0 +1,15 @@
+# build output
+/build/
+*.o
+*.elf
+*.prx
+EBOOT.PBP
+PARAM.SFO
+
+# secrets: never commit keys or hub config
+hub.toml
+*.key
+*.pem
+.env
+
+.DS_Store
