@@ -23,6 +23,7 @@ var msgCases = []struct {
 	{"PONG", 0x02, Pong{T: 0x01020304}, "04030201"},
 	{"ACK", 0x03, Ack{Seq: 0x1234}, "3412"},
 	{"RESUME", 0x04, Resume{SessionID: sessionID()}, "000102030405060708090a0b0c0d0e0f"},
+	{"SESSION", 0x05, Session{SessionID: sessionID(), Resumed: true}, "000102030405060708090a0b0c0d0e0f" + "01"},
 	{"OPEN", 0x10, Open{Kind: KindTerm}, "01"},
 	{"CLOSE", 0x11, Close{}, ""},
 	{"SCREEN_FULL", 0x20, ScreenFull{Seq: 7, Cols: 2, Rows: 1, Cells: []Cell{{'A', 0x14}, {'B', 0x81}}},

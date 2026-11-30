@@ -28,122 +28,129 @@
     "packed": "04031000000102030405060708090a0b0c0d0e0f"
   },
   {
+    "name": "SESSION",
+    "type": 5,
+    "chan": 0,
+    "payload": "000102030405060708090a0b0c0d0e0f01",
+    "packed": "05001100000102030405060708090a0b0c0d0e0f01"
+  },
+  {
     "name": "OPEN",
     "type": 16,
-    "chan": 0,
+    "chan": 1,
     "payload": "01",
-    "packed": "1000010001"
+    "packed": "1001010001"
   },
   {
     "name": "CLOSE",
     "type": 17,
-    "chan": 1,
+    "chan": 2,
     "payload": "",
-    "packed": "11010000"
+    "packed": "11020000"
   },
   {
     "name": "SCREEN_FULL",
     "type": 32,
-    "chan": 2,
+    "chan": 3,
     "payload": "0700020141144281",
-    "packed": "200208000700020141144281"
+    "packed": "200308000700020141144281"
   },
   {
     "name": "SCREEN_DIFF",
     "type": 33,
-    "chan": 3,
+    "chan": 0,
     "payload": "08000700020502411442810300852007ff",
-    "packed": "2103110008000700020502411442810300852007ff"
+    "packed": "2100110008000700020502411442810300852007ff"
   },
   {
     "name": "CURSOR",
     "type": 34,
-    "chan": 0,
+    "chan": 1,
     "payload": "030401",
-    "packed": "22000300030401"
+    "packed": "22010300030401"
   },
   {
     "name": "INPUT_LINE",
     "type": 48,
-    "chan": 1,
+    "chan": 2,
     "payload": "066c73202d6c61",
-    "packed": "30010700066c73202d6c61"
+    "packed": "30020700066c73202d6c61"
   },
   {
     "name": "INPUT_KEY",
     "type": 49,
-    "chan": 2,
+    "chan": 3,
     "payload": "1b01",
-    "packed": "310202001b01"
+    "packed": "310302001b01"
   },
   {
     "name": "AGENT_LIST",
     "type": 64,
-    "chan": 3,
+    "chan": 0,
     "payload": "02010002716d026f6b020202636900",
-    "packed": "40030f0002010002716d026f6b020202636900"
+    "packed": "40000f0002010002716d026f6b020202636900"
   },
   {
     "name": "AGENT_UPDATE",
     "type": 65,
-    "chan": 0,
+    "chan": 1,
     "payload": "030302646204646f776e",
-    "packed": "41000a00030302646204646f776e"
+    "packed": "41010a00030302646204646f776e"
   },
   {
     "name": "APPROVAL_REQ",
     "type": 66,
-    "chan": 1,
+    "chan": 2,
     "payload": "0201010103476f3f01035748590178",
-    "packed": "42010f000201010103476f3f01035748590178"
+    "packed": "42020f000201010103476f3f01035748590178"
   },
   {
     "name": "APPROVAL_RESP",
     "type": 67,
-    "chan": 2,
+    "chan": 3,
     "payload": "020101026f6b",
-    "packed": "43020600020101026f6b"
+    "packed": "43030600020101026f6b"
   },
   {
     "name": "AGENT_CMD",
     "type": 68,
-    "chan": 3,
+    "chan": 0,
     "payload": "010772657374617274",
-    "packed": "44030900010772657374617274"
+    "packed": "44000900010772657374617274"
   },
   {
     "name": "DETAIL_REQ",
     "type": 69,
-    "chan": 0,
+    "chan": 1,
     "payload": "010201",
-    "packed": "45000300010201"
+    "packed": "45010300010201"
   },
   {
     "name": "NOTIFY",
     "type": 80,
-    "chan": 1,
+    "chan": 2,
     "payload": "01026869",
-    "packed": "5001040001026869"
+    "packed": "5002040001026869"
   },
   {
     "name": "BENCH_REQ",
     "type": 96,
-    "chan": 2,
+    "chan": 3,
     "payload": "000001000004",
-    "packed": "60020600000001000004"
+    "packed": "60030600000001000004"
   },
   {
     "name": "BENCH_DATA",
     "type": 97,
-    "chan": 3,
+    "chan": 0,
     "payload": "aabb",
-    "packed": "61030200aabb"
+    "packed": "61000200aabb"
   },
   {
     "name": "BENCH_DONE",
     "type": 98,
-    "chan": 0,
+    "chan": 1,
     "payload": "",
-    "packed": "62000000"
+    "packed": "62010000"
   }
 ]

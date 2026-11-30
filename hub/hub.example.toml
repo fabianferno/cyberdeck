@@ -20,6 +20,7 @@ psk_file = "deck.key"
 # shell     = ["/bin/bash", "-l"]   # default: $SHELL -l
 # term_rows = 26                    # 60 x 26; the PSP draws its line editor/keyboard below
 # term_fps  = 10                    # frames per second at most; tune from the M3 bench numbers
+# session_ttl = "30m"               # a shell outlives a dropped link this long (PSP RESUMEs into it)
 
 # Every shell action is appended here (JSON lines, mode 0600). Relative to this file.
 # audit_log = "audit.log"

@@ -43,6 +43,22 @@ int tc_open(term_client *t)
     return flush(t);
 }
 
+int tc_resume(term_client *t)
+{
+    uint64_t now = plat_now_us();
+    t->ping_outstanding = 0;
+    t->rtt_ms = -1;
+    t->window_start = t->last_tx = now;
+    t->window_bytes = 0;
+    if (!t->have_session) {
+        t->state = TC_OPENING;
+        return tc_open(t);
+    }
+    t->resuming = 1;
+    deck_put_resume(t->link, t->session_id);
+    return flush(t);
+}
+
 int tc_on_frame(term_client *t, const uint8_t *plain, size_t n, size_t wire_n)
 {
     size_t off = 0;
@@ -61,6 +77,24 @@ int tc_on_frame(term_client *t, const uint8_t *plain, size_t n, size_t wire_n)
         }
         if (m.type == DECK_PING) { /* answer the hub's keepalive */
             if (m.len == 4) deck_put_pong(t->link, m.chan, deck_le32(m.payload));
+            continue;
+        }
+        if (m.type == DECK_SESSION) {
+            if (m.len != 17 || m.payload[16] > 1) return TC_ERROR;
+            int was_resuming = t->resuming, resumed = m.payload[16];
+            memcpy(t->session_id, m.payload, 16);
+            t->have_session = 1;
+            t->resuming = 0;
+            if (was_resuming && resumed) {
+                t->resumes++;
+                notice(t, "link back: same shell", 21);
+            } else if (was_resuming) {
+                /* The hub dropped the old session (expired or restarted). */
+                notice(t, "old session gone: new shell", 27);
+                screen_init(&t->scr, DECK_GRID_COLS, TC_VIEW_ROWS, A(PAL_FG, PAL_BG));
+                t->state = TC_OPENING;
+                deck_put_open(t->link, t->chan, DECK_KIND_TERM);
+            }
             continue;
         }
         if (m.chan != t->chan) continue;
@@ -82,6 +116,9 @@ int tc_on_frame(term_client *t, const uint8_t *plain, size_t n, size_t wire_n)
             if (m.len >= 2 && (size_t)m.payload[1] + 2 == m.len) {
                 notice(t, (const char *)m.payload + 2, m.payload[1]);
                 if (m.payload[1] == 12 && memcmp(m.payload + 2, "shell exited", 12) == 0) t->state = TC_CLOSED;
+                /* The shell ended while we were away: its notice was lost. */
+                if (m.payload[1] == 22 && memcmp(m.payload + 2, "term: channel not open", 22) == 0)
+                    t->state = TC_CLOSED;
                 if (m.payload[0] == 2 && t->state == TC_OPENING) t->state = TC_CLOSED; /* open refused */
             }
             break;

@@ -52,7 +52,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: key must be exactly 32 bytes\n", key_file);
         return 2;
     }
-    int fd = tcp_connect(argv[1], (uint16_t)atoi(argv[2]));
+    int fd = tcp_connect(argv[1], (uint16_t)atoi(argv[2]), TCP_CONNECT_TIMEOUT_MS);
     if (fd < 0) {
         fprintf(stderr, "connect failed\n");
         return 1;

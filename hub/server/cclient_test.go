@@ -150,10 +150,29 @@ func TestCTermClientAgainstHub(t *testing.T) {
 	if err != nil {
 		t.Fatalf("host_term: %v\n%s", err, out)
 	}
-	for _, want := range []string{"term open: 60x26", `screen shows "PSP-42"`, `screen shows "raw-5"`,
+	for _, want := range []string{"term open: 60x26", `screen shows "PSP-42"`, "resumed the same shell after a reconnect", `screen shows "raw-5"`,
 		`screen shows "/usr/bin"`, "shell closed: shell exited"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("missing %q in output:\n%s", want, out)
 		}
+	}
+}
+
+// Nothing listening: the PSP's connect must fail at once, not hang.
+func TestCClientConnectRefusedFailsFast(t *testing.T) {
+	bin := buildCClient(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	start := time.Now()
+	out, err := runCClient(t, bin, addr, testPSK, "1000")
+	if err == nil || !strings.Contains(out, "connect failed") {
+		t.Errorf("err = %v, output:\n%s", err, out)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %s", d)
 	}
 }

@@ -12,6 +12,7 @@ const (
 	TypePong         = 0x02
 	TypeAck          = 0x03
 	TypeResume       = 0x04
+	TypeSession      = 0x05
 	TypeOpen         = 0x10
 	TypeClose        = 0x11
 	TypeScreenFull   = 0x20
@@ -220,6 +221,14 @@ type Ping struct{ T uint32 }
 type Pong struct{ T uint32 }
 type Ack struct{ Seq uint16 }
 type Resume struct{ SessionID [16]byte }
+
+// Session tells the PSP which session its shell lives in (sent when the
+// session is created, and in answer to RESUME). Resumed reports whether a
+// RESUME found the session; if not, this is a new, empty session.
+type Session struct {
+	SessionID [16]byte
+	Resumed   bool
+}
 type Open struct{ Kind uint8 }
 type Close struct{}
 type Cursor struct {
@@ -271,6 +280,7 @@ func (Ping) Type() uint8         { return TypePing }
 func (Pong) Type() uint8         { return TypePong }
 func (Ack) Type() uint8          { return TypeAck }
 func (Resume) Type() uint8       { return TypeResume }
+func (Session) Type() uint8      { return TypeSession }
 func (Open) Type() uint8         { return TypeOpen }
 func (Close) Type() uint8        { return TypeClose }
 func (ScreenFull) Type() uint8   { return TypeScreenFull }
@@ -306,8 +316,11 @@ func (m Ack) AppendPayload(dst []byte) ([]byte, error) {
 	return binary.LittleEndian.AppendUint16(dst, m.Seq), nil
 }
 func (m Resume) AppendPayload(dst []byte) ([]byte, error) { return append(dst, m.SessionID[:]...), nil }
-func (m Open) AppendPayload(dst []byte) ([]byte, error)   { return append(dst, m.Kind), nil }
-func (Close) AppendPayload(dst []byte) ([]byte, error)    { return dst, nil }
+func (m Session) AppendPayload(dst []byte) ([]byte, error) {
+	return append(append(dst, m.SessionID[:]...), boolByte(m.Resumed)), nil
+}
+func (m Open) AppendPayload(dst []byte) ([]byte, error) { return append(dst, m.Kind), nil }
+func (Close) AppendPayload(dst []byte) ([]byte, error)  { return dst, nil }
 func (m Cursor) AppendPayload(dst []byte) ([]byte, error) {
 	return append(dst, m.Col, m.Row, boolByte(m.Visible)), nil
 }
@@ -407,6 +420,17 @@ func Decode(typ uint8, payload []byte) (Payload, error) {
 	case TypeResume:
 		var m Resume
 		copy(m.SessionID[:], r.take(16))
+		p = m
+	case TypeSession:
+		var m Session
+		copy(m.SessionID[:], r.take(16))
+		switch r.u8() {
+		case 0:
+		case 1:
+			m.Resumed = true
+		default:
+			r.bad = true
+		}
 		p = m
 	case TypeOpen:
 		p = Open{Kind: r.u8()}

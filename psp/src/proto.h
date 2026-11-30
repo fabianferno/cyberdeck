@@ -17,6 +17,7 @@ enum {
     DECK_PONG = 0x02,
     DECK_ACK = 0x03,
     DECK_RESUME = 0x04,
+    DECK_SESSION = 0x05,
     DECK_OPEN = 0x10,
     DECK_CLOSE = 0x11,
     DECK_SCREEN_FULL = 0x20,

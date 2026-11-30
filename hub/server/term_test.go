@@ -68,6 +68,8 @@ type termView struct {
 	cursor     proto.Cursor
 	notes      []string
 	frames     int
+	session    proto.Session
+	sessions   int
 }
 
 func openTerm(t *testing.T, c *client, ch uint8) *termView {
@@ -79,6 +81,11 @@ func openTerm(t *testing.T, c *client, ch uint8) *termView {
 func (v *termView) step(t *testing.T) {
 	t.Helper()
 	ch, p := v.c.next()
+	if m, ok := p.(proto.Session); ok && ch == 0 {
+		v.session = m
+		v.sessions++
+		return
+	}
 	if ch != v.ch {
 		t.Fatalf("message on channel %d, want %d", ch, v.ch)
 	}
@@ -134,7 +141,9 @@ func TestTermRunsCommandsAndStreamsDiffs(t *testing.T) {
 	addr, sink := startTermServer(t, nil)
 	c := dial(t, addr)
 	v := openTerm(t, c, 2)
-	v.step(t) // the first frame is always a SCREEN_FULL
+	for v.frames == 0 {
+		v.step(t) // SESSION, then the first frame, always a SCREEN_FULL
+	}
 	if v.cols != 40 || v.rows != 8 {
 		t.Fatalf("grid %dx%d, want 40x8", v.cols, v.rows)
 	}
@@ -149,10 +158,13 @@ func TestTermRunsCommandsAndStreamsDiffs(t *testing.T) {
 
 	var actions []string
 	for _, e := range sink.events(t) {
+		if e.Action == "session.new" || e.Action == "term.open" {
+			e.Detail = "" // the session id
+		}
 		actions = append(actions, e.Action+":"+e.Detail)
 	}
 	got := strings.Join(actions, " | ")
-	want := "term.open: | term.line:echo deck-$((40+2)) | term.line:sleep 30 | term.key:^c | term.line:echo aft''er"
+	want := "session.new: | term.open: | term.line:echo deck-$((40+2)) | term.line:sleep 30 | term.key:^c | term.line:echo aft''er"
 	if got != want {
 		t.Errorf("audit log:\n got %s\nwant %s", got, want)
 	}
@@ -164,6 +176,9 @@ func TestTermKeepsOneFrameInFlight(t *testing.T) {
 	c.send(2, proto.Open{Kind: proto.KindTerm})
 	// Read the first frame but do not ACK it; make lots of output.
 	_, p := c.next()
+	if _, ok := p.(proto.Session); ok {
+		_, p = c.next()
+	}
 	if _, ok := p.(proto.ScreenFull); !ok {
 		t.Fatalf("got %#v, want SCREEN_FULL", p)
 	}
@@ -177,7 +192,9 @@ func TestTermKeepsOneFrameInFlight(t *testing.T) {
 	// that the latest state (not every intermediate one) arrives after an ACK.
 	c2 := dial(t, addr)
 	v := openTerm(t, c2, 1)
-	v.step(t)
+	for v.frames == 0 {
+		v.step(t)
+	}
 	c2.send(1, proto.InputLine{Text: "i=0; while [ $i -lt 300 ]; do echo line$i; i=$((i+1)); done; echo done-$((1+1))"})
 	v.waitFor(t, "done-2")
 	if v.frames > 40 {
@@ -189,7 +206,9 @@ func TestTermExitNotifies(t *testing.T) {
 	addr, sink := startTermServer(t, nil)
 	c := dial(t, addr)
 	v := openTerm(t, c, 3)
-	v.step(t)
+	for v.frames == 0 {
+		v.step(t)
+	}
 	c.send(3, proto.InputLine{Text: "exit"})
 	deadline := time.Now().Add(5 * time.Second)
 	for len(v.notes) == 0 && time.Now().Before(deadline) {
@@ -219,7 +238,9 @@ func TestTermOnePerConnectionAndInputNeedsOpenChannel(t *testing.T) {
 		t.Fatalf("input on an unopened channel: %#v", p)
 	}
 	v := openTerm(t, c, 1)
-	v.step(t)
+	for v.frames == 0 {
+		v.step(t)
+	}
 	c.send(2, proto.Open{Kind: proto.KindTerm})
 	for {
 		ch, p := c.next()
@@ -244,7 +265,103 @@ func TestTermRefusedWhenAuditLogFails(t *testing.T) {
 	c := dial(t, addr)
 	c.send(1, proto.Open{Kind: proto.KindTerm})
 	_, p := c.next()
+	if _, ok := p.(proto.Session); ok {
+		_, p = c.next()
+	}
 	if n, ok := p.(proto.Notify); !ok || !strings.Contains(n.Text, "audit") {
 		t.Fatalf("got %#v, want an audit error NOTIFY", p)
 	}
+}
+
+func TestTermSurvivesReconnectWithResume(t *testing.T) {
+	addr, sink := startTermServer(t, nil)
+	c := dial(t, addr)
+	v := openTerm(t, c, 1)
+	for v.frames == 0 {
+		v.step(t)
+	}
+	if v.sessions != 1 || v.session.Resumed {
+		t.Fatalf("got %d SESSION messages %+v, want one new session first", v.sessions, v.session)
+	}
+	c.send(1, proto.InputLine{Text: "X=persist$((1+1))"})
+	c.send(1, proto.InputLine{Text: "echo set-$X"})
+	v.waitFor(t, "set-persist2")
+	c.raw.Close() // Wi-Fi drops
+
+	time.Sleep(100 * time.Millisecond)
+	c2 := dial(t, addr)
+	c2.send(0, proto.Resume{SessionID: v.session.SessionID})
+	v2 := &termView{c: c2, ch: 1}
+	for v2.frames == 0 {
+		v2.step(t)
+	}
+	if !v2.session.Resumed || v2.session.SessionID != v.session.SessionID {
+		t.Fatalf("SESSION after RESUME: %+v", v2.session)
+	}
+	if !strings.Contains(v2.text(), "set-persist2") {
+		t.Errorf("resumed screen lost the old output:\n%s", v2.text())
+	}
+	c2.send(1, proto.InputLine{Text: "echo again-$X"})
+	v2.waitFor(t, "again-persist2") // same shell: the variable is still set
+
+	var actions []string
+	for _, e := range sink.events(t) {
+		actions = append(actions, e.Action)
+	}
+	if got := strings.Join(actions, " "); !strings.Contains(got, "session.new term.open") ||
+		!strings.Contains(got, "session.resume") {
+		t.Errorf("audit actions: %s", got)
+	}
+}
+
+func TestResumeTakesOverAStillAttachedSession(t *testing.T) {
+	addr, _ := startTermServer(t, nil)
+	c := dial(t, addr)
+	v := openTerm(t, c, 1)
+	for v.frames == 0 {
+		v.step(t)
+	}
+	// The PSP gave up on c, but the hub has not noticed yet.
+	c2 := dial(t, addr)
+	c2.send(0, proto.Resume{SessionID: v.session.SessionID})
+	v2 := &termView{c: c2, ch: 1}
+	for v2.frames == 0 {
+		v2.step(t)
+	}
+	if !v2.session.Resumed {
+		t.Fatal("resume refused")
+	}
+	expectClosed(t, c.raw, 2*time.Second)
+}
+
+func TestResumeOfUnknownSessionStartsAnEmptyOne(t *testing.T) {
+	addr, _ := startTermServer(t, func(c *Config) { c.SessionTTL = 50 * time.Millisecond })
+	c := dial(t, addr)
+	v := openTerm(t, c, 1)
+	for v.frames == 0 {
+		v.step(t)
+	}
+	c.raw.Close()
+	time.Sleep(300 * time.Millisecond) // longer than SessionTTL: the shell is hung up
+
+	c2 := dial(t, addr)
+	c2.send(0, proto.Resume{SessionID: v.session.SessionID})
+	_, p := c2.next()
+	s, ok := p.(proto.Session)
+	if !ok || s.Resumed || s.SessionID == v.session.SessionID {
+		t.Fatalf("got %#v, want a new, not-resumed session", p)
+	}
+	// The PSP then opens a fresh shell in the new session.
+	v2 := openTerm(t, c2, 1)
+	for v2.frames == 0 {
+		v2.step(t)
+	}
+}
+
+func TestResumeMustBeTheFirstMessage(t *testing.T) {
+	addr, _ := startTermServer(t, nil)
+	c := dial(t, addr)
+	c.send(0, proto.Ping{T: 1}, proto.Resume{})
+	c.next() // PONG
+	expectClosed(t, c.raw, 2*time.Second)
 }

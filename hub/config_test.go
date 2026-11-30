@@ -109,6 +109,7 @@ psk_file = "deck.key"
 shell = ["/bin/bash", "-l"]
 term_rows = 20
 term_fps = 5
+session_ttl = "10m"
 audit_log = "logs/audit.jsonl"
 `,
 	})
@@ -118,6 +119,9 @@ audit_log = "logs/audit.jsonl"
 	}
 	if strings.Join(cfg.Server.Shell, " ") != "/bin/bash -l" || cfg.Server.TermRows != 20 || cfg.Server.TermFPS != 5 {
 		t.Errorf("term settings = %v %d %d", cfg.Server.Shell, cfg.Server.TermRows, cfg.Server.TermFPS)
+	}
+	if cfg.Server.SessionTTL != 10*time.Minute {
+		t.Errorf("session ttl = %v", cfg.Server.SessionTTL)
 	}
 	if cfg.AuditLog != filepath.Join(dir, "logs/audit.jsonl") {
 		t.Errorf("audit log = %q, want it next to hub.toml", cfg.AuditLog)

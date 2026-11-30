@@ -133,7 +133,7 @@ int main(int argc, char **argv)
     rng_mix(os_rand, sizeof os_rand);
     rng_bytes(seed, sizeof seed);
 
-    int fd = tcp_connect(argv[3], (uint16_t)atoi(argv[4]));
+    int fd = tcp_connect(argv[3], (uint16_t)atoi(argv[4]), TCP_CONNECT_TIMEOUT_MS);
     if (fd < 0) die("connect failed");
     if (deck_handshake(&link_, fd, psk, seed) != 0) die("handshake failed");
 
@@ -149,10 +149,32 @@ int main(int argc, char **argv)
     if (strcmp(tc.line.buf, cmd) != 0) die("line editor does not hold the typed command");
     press(BTN_START);
     wait_for("PSP-42");
+    if (!tc.have_session) die("no SESSION from the hub");
+
+    /* Wi-Fi drops: the socket dies under us. Reconnect, RESUME, same shell. */
+    tc_type_text(&tc, "Y=kept$((3*3))");
+    press(BTN_START);
+    pump(200);
+    tcp_close(fd);
+    deck_link_wipe(&link_);
+    rng_bytes(seed, sizeof seed);
+    fd = tcp_connect(argv[3], (uint16_t)atoi(argv[4]), TCP_CONNECT_TIMEOUT_MS);
+    if (fd < 0 || deck_handshake(&link_, fd, psk, seed) != 0) die("reconnect failed");
+    if (tc_resume(&tc) != TC_OK) die("resume send failed");
+    uint32_t before = tc.frames;
+    for (int i = 0; i < 100 && (tc.resuming || tc.frames == before); i++) pump(50);
+    if (tc.resumes != 1) die("hub did not resume the session");
+    tc_type_text(&tc, "echo still-$Y");
+    press(BTN_START);
+    wait_for("still-kept9");
+    printf("resumed the same shell after a reconnect\n");
 
     /* History: L recalls the last line. */
     press(BTN_L);
-    if (strcmp(tc.line.buf, cmd) != 0) die("L did not recall the last command");
+    if (strcmp(tc.line.buf, "echo still-$Y") != 0) die("L did not recall the last command");
+    press(BTN_L);
+    press(BTN_L);
+    if (strcmp(tc.line.buf, cmd) != 0) die("L L L did not walk back through history");
     press(BTN_SELECT); /* raw mode; the recalled text stays local and unused */
     tc_type_text(&tc, "echo raw-$((2+3))");
     press(BTN_START);

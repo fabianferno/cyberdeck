@@ -36,7 +36,7 @@
 #include "selftest.h"
 #include "termclient.h"
 
-PSP_MODULE_INFO("DECK", 0, 0, 6);
+PSP_MODULE_INFO("DECK", 0, 0, 8);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 PSP_HEAP_SIZE_KB(4096); /* leave the rest of user memory for the net modules */
 
@@ -298,14 +298,15 @@ static int ensure_wifi(const deck_config *cfg)
     return 0;
 }
 
-/* Connects and runs the handshake. 0 with link_ encrypted, or -1 (shown). */
-static int connect_secure(const deck_config *cfg, int *fd_out)
+/* Connects and runs the handshake. 0 with link_ encrypted, or -1 (shown
+ * unless quiet: TERM's reconnects must not print over the grid). */
+static int connect_secure(const deck_config *cfg, int *fd_out, int quiet)
 {
     char line[96];
-    int fd = tcp_connect(cfg->host, cfg->port);
+    int fd = tcp_connect(cfg->host, cfg->port, TCP_CONNECT_TIMEOUT_MS);
     rng_mix_u64(plat_now_us());
     if (fd < 0) {
-        status(COL_ERR, "error", "TCP connect failed: is the hub running and reachable?");
+        if (!quiet) status(COL_ERR, "error", "TCP connect failed: is the hub running and reachable?");
         return -1;
     }
     uint8_t seed[DECK_SEED_SIZE];
@@ -318,14 +319,15 @@ static int connect_secure(const deck_config *cfg, int *fd_out)
     if (rc != 0) {
         tcp_close(fd);
         deck_link_wipe(&link_);
-        status(COL_ERR, "error", "handshake failed: wrong deck.key, or port is not the hub");
+        if (!quiet) status(COL_ERR, "error", "handshake failed: wrong deck.key, or port is not the hub");
         return -1;
     }
+    *fd_out = fd;
+    if (quiet) return 0;
     uint32_t us = (uint32_t)(plat_now_us() - t0);
     snprintf(line, sizeof line, "encrypted, handshake %u.%u ms (incl. 1 RTT)", (unsigned)(us / 1000),
              (unsigned)(us % 1000 / 100));
     status(COL_ACCENT, "link", line);
-    *fd_out = fd;
     return 0;
 }
 
@@ -365,9 +367,9 @@ static void run_bench(const deck_config *cfg, int secure)
     status(COL_DIM, "hub", line);
 
     if (secure) {
-        if (connect_secure(cfg, &fd) != 0) return;
+        if (connect_secure(cfg, &fd, 0) != 0) return;
     } else {
-        fd = tcp_connect(cfg->host, port);
+        fd = tcp_connect(cfg->host, port, TCP_CONNECT_TIMEOUT_MS);
         if (fd < 0) {
             status(COL_ERR, "error", "TCP connect failed: is benchhub running and reachable?");
             return;
@@ -434,22 +436,47 @@ static void platform_status(ui_status *st)
     st->path = NULL;
 }
 
-/* Runs the TERM tab until the user leaves. Returns when done. */
+/* Wi-Fi without blocking or printing: 0 when there is an IP address;
+ * otherwise starts (re)joining and returns -1 so the caller retries later. */
+static int wifi_poll(const deck_config *cfg)
+{
+    int state = 0;
+    if (sceNetApctlGetState(&state) < 0) return -1;
+    if (state == PSP_NET_APCTL_STATE_GOT_IP) return 0;
+    if (state == PSP_NET_APCTL_STATE_DISCONNECTED && sceWlanGetSwitchState()) sceNetApctlConnect(cfg->profile);
+    return -1;
+}
+
+/* Reconnect backoff, PROTOCOL.md §5: 1 s, 2 s, 4 s, then every 10 s at most. */
+static uint64_t backoff_us(int attempt)
+{
+    uint64_t s = attempt < 4 ? 1u << attempt : 10u;
+    return (s > 10 ? 10 : s) * 1000000u;
+}
+
+/* Runs the TERM tab until the user leaves. A dropped link is retried in the
+ * background; the shell on the hub keeps running, and RESUME brings this
+ * screen back to it. */
 static void run_term(const deck_config *cfg)
 {
-    uint32_t *fb = (uint32_t *)(0x40000000u | (uint32_t)sceGeEdramGetAddr()); /* uncached VRAM */
-    int fd = -1, link = LINK_DOWN;
+    /* Draw through the cached VRAM mapping and write the cache back once per
+     * frame: much cheaper than uncached pixel stores. */
+    uint32_t *vram = (uint32_t *)(0x40000000u | (uint32_t)sceGeEdramGetAddr()); /* uncached: for the display */
+    uint32_t *fb = (uint32_t *)((uint32_t)vram & ~0x40000000u);                  /* cached: for drawing */
+    int fd = -1, link = LINK_DOWN, attempt = 0;
     unsigned held = 0, repeat_mask = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_SQUARE;
-    uint64_t held_since = 0, last_repeat = 0;
+    uint64_t held_since = 0, last_repeat = 0, retry_at = 0;
 
-    if (connect_secure(cfg, &fd) != 0) return;
+    if (connect_secure(cfg, &fd, 0) != 0) return;
     tc_init(&term_, &link_, 1);
     if (tc_open(&term_) != TC_OK) goto out;
     link = LINK_UP;
-    sceDisplaySetFrameBuf(fb, FB_STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+    sceDisplaySetFrameBuf(vram, FB_STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
     render_init(&rend_);
 
     for (;;) {
+        uint64_t now = plat_now_us();
+
         /* Network: handle everything that has arrived, without blocking. */
         while (link == LINK_UP) {
             int rc = deck_poll(&link_, 0);
@@ -464,9 +491,36 @@ static void run_term(const deck_config *cfg)
         }
         if (link == LINK_UP && tc_tick(&term_) != TC_OK) link = LINK_LOST;
 
+        /* Lost: drop the socket, retry with backoff, RESUME the session. */
+        if (link == LINK_LOST && fd >= 0) {
+            tcp_close(fd);
+            deck_link_wipe(&link_);
+            fd = -1;
+            attempt = 0;
+            retry_at = now + backoff_us(0);
+        }
+        if (link == LINK_LOST && now >= retry_at) {
+            /* Show "retrying" before the attempt, which can block for a few
+             * seconds (connect timeout, handshake). */
+            ui_status st;
+            memset(&st, 0, sizeof st);
+            platform_status(&st);
+            st.link = LINK_CONNECTING;
+            tc_compose(&term_, &frame_, &st);
+            if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
+            if (wifi_poll(cfg) == 0 && connect_secure(cfg, &fd, 1) == 0 && tc_resume(&term_) == TC_OK) {
+                link = LINK_UP;
+            } else {
+                if (fd >= 0) tcp_close(fd), deck_link_wipe(&link_);
+                fd = -1;
+                attempt++;
+            }
+            now = plat_now_us();
+            retry_at = now + backoff_us(attempt);
+        }
+
         /* Buttons: edges, plus auto-repeat for the d-pad and backspace. */
         unsigned now_b = read_buttons(), pressed = now_b & ~held;
-        uint64_t now = plat_now_us();
         if (pressed) {
             held_since = now;
             rng_mix_u64(now);
@@ -481,17 +535,9 @@ static void run_term(const deck_config *cfg)
                 if (rc == TC_LEAVE) break;
                 if (rc == TC_ERROR) link = LINK_LOST;
             } else if (pressed & BTN_CIRCLE) {
-                break; /* leave after a lost link */
+                break; /* give up on the link; the hub keeps the shell for session_ttl */
             } else if (pressed & BTN_CROSS) {
-                /* Reconnect: a new shell (sessions survive drops in M8). */
-                tcp_close(fd);
-                deck_link_wipe(&link_);
-                pspDebugScreenClear();
-                if (ensure_wifi(cfg) == 0 && connect_secure(cfg, &fd) == 0) {
-                    tc_init(&term_, &link_, 1);
-                    if (tc_open(&term_) == TC_OK) link = LINK_UP;
-                }
-                render_init(&rend_);
+                retry_at = now; /* retry now */
             }
         }
 
@@ -500,8 +546,8 @@ static void run_term(const deck_config *cfg)
         platform_status(&st);
         st.link = link;
         tc_compose(&term_, &frame_, &st);
-        if (link != LINK_UP) ui_hint_bar(&frame_, "\x87 RECONNECT  \x83 LEAVE", NULL);
-        render_frame(&rend_, fb, FB_STRIDE, &frame_);
+        if (link != LINK_UP) ui_hint_bar(&frame_, "\x87 RETRY NOW  \x83 LEAVE (THE SHELL KEEPS RUNNING)", NULL);
+        if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
         sceDisplayWaitVblankStart();
     }
 out:
@@ -509,7 +555,7 @@ out:
         deck_put_close(&link_, 1);
         deck_flush(&link_);
     }
-    tcp_close(fd);
+    if (fd >= 0) tcp_close(fd);
     deck_link_wipe(&link_);
 }
 

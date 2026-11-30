@@ -43,6 +43,7 @@ type fileConfig struct {
 	Shell            []string `toml:"shell"`
 	TermRows         int      `toml:"term_rows"`
 	TermFPS          int      `toml:"term_fps"`
+	SessionTTL       duration `toml:"session_ttl"`
 	AuditLog         string   `toml:"audit_log"`
 }
 
@@ -92,6 +93,7 @@ func loadConfig(path string) (config, error) {
 		Shell:            fc.Shell,
 		TermRows:         fc.TermRows,
 		TermFPS:          fc.TermFPS,
+		SessionTTL:       time.Duration(fc.SessionTTL),
 	}}, nil
 }
 

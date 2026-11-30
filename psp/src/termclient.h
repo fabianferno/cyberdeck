@@ -49,12 +49,23 @@ typedef struct {
     uint32_t window_bytes, kbps10;
     uint64_t window_start;
     uint32_t frames;
+    /* session (PROTOCOL.md "Sessions") */
+    uint8_t session_id[16];
+    int have_session;
+    int resuming; /* RESUME sent, SESSION not yet received */
+    uint32_t resumes;
 } term_client;
 
 void tc_init(term_client *t, deck_link *link, uint8_t chan);
 
 /* Sends OPEN(TERM). */
 int tc_open(term_client *t);
+
+/* After a dropped link: the caller has made a new encrypted connection on
+ * the same deck_link. Sends RESUME (or OPEN if the hub never gave a session
+ * id). Screen, line and keyboard state are kept; the hub answers with a
+ * SCREEN_FULL, or with a new session in which a fresh shell is opened. */
+int tc_resume(term_client *t);
 
 /* Handles one received frame (plaintext of n bytes, wire size wire_n).
  * TC_ERROR on a protocol error (the caller drops the connection). */

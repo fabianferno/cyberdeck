@@ -116,9 +116,13 @@ TERM controls (keyboard shown / hidden):
 | SELECT | toggle line / raw mode | same |
 
 Keyboard layers (the key left of ENTER): abc → ABC → 123 → #+= → abc; every printable ASCII
-character is on one of them. `^C`, `ESC` and `TAB` are on the bottom row. If the link drops, the
-status bar shows LINK LOST: ✕ reconnects (a new shell; sessions that survive drops are M8), ○
-leaves.
+character is on one of them. `^C`, `ESC` and `TAB` are on the bottom row.
+
+If the link drops, the status bar shows LINK LOST / CONNECTING and the PSP retries by itself (1 s,
+2 s, 4 s, then every 10 s; ✕ retries at once). On reconnect it RESUMEs the **same shell**, which kept
+running on the hub ("link back: same shell"). ○ while the link is down leaves TERM; the shell stays
+on the hub for `session_ttl` (30 min). To try it: start `top`, walk out of Wi-Fi range or switch the
+WLAN switch off for a few seconds, then back on.
 
 The app also writes `deck.seed` (64 random bytes, refreshed every start) to help seed its RNG; it
 is not secret material you need to manage, but don't share it.

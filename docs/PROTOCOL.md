@@ -77,6 +77,7 @@ frame whose plaintext ends in the middle of a message is a protocol error.
 | 0x02 | PONG | ↔ | t u32 (echo) |
 | 0x03 | ACK | C→S | frame_seq u16 |
 | 0x04 | RESUME | C→S | session_id[16]; only valid as the first message after the handshake |
+| 0x05 | SESSION | S→C | session_id[16], resumed u8 (0/1); see "Sessions" |
 | 0x10 | OPEN | C→S | kind u8 (1 TERM, 2 AGENTS, 3 CHAT, 4 LOGS, 5 BENCH); the channel is the header's `chan` |
 | 0x11 | CLOSE | C→S | — (the channel is the header's `chan`) |
 | 0x20 | SCREEN_FULL | S→C | seq u16, cols u8, rows u8, cells[cols*rows] |
@@ -108,7 +109,7 @@ TAB completion), the PSP sends the characters as INPUT_KEYs instead.
 
 ### TERM channel
 
-`OPEN(kind=TERM)` starts a shell on a PTY (one per connection) sized `60 × term_rows` (hub.toml,
+`OPEN(kind=TERM)` starts a shell on a PTY (one per session) sized `60 × term_rows` (hub.toml,
 default 26: the PSP draws its line editor and keyboard in rows 27–32). The hub then streams the
 screen:
 
@@ -121,7 +122,8 @@ screen:
   sees a seq it did not just send and answers with `SCREEN_FULL`. Seq 0 is never used for a frame.
 - The hub sends `SCREEN_FULL` instead of a diff whenever the diff would be larger.
 - When the shell exits the hub sends its final screen, `NOTIFY(warn, "shell exited")`, and closes
-  the channel. `CLOSE` from the PSP hangs up the shell.
+  the channel. `CLOSE` from the PSP hangs up the shell; a dropped connection does not (see
+  "Sessions").
 - Every OPEN, CLOSE, INPUT_LINE and INPUT_KEY on a TERM channel is written to the audit log
   before it is acted on; if the audit log cannot be written the input is refused with an error
   NOTIFY.
@@ -141,6 +143,26 @@ so the PSP can use fixed buffers:
 | APPROVAL_REQ detail lines; key / value | 4; 12 / 44 |
 
 A payload with missing or trailing bytes, or an unknown type, is a protocol error.
+
+### Sessions (shells survive a dropped link)
+
+A **session** holds the PSP's TERM channels. The hub creates one with the first `OPEN(TERM)` on a
+connection and sends `SESSION(id, resumed=0)` on channel 0 before the first frame. The id is 16
+random bytes, only ever sent inside the encrypted link.
+
+When the connection drops, the shell keeps running and the session is kept for `session_ttl`
+(hub.toml, default 30 min). The PSP reconnects (backoff 1 s, 2 s, 4 s, then every 10 s), runs a new
+handshake and sends `RESUME(id)` as its first message:
+
+- Session found: the hub answers `SESSION(id, resumed=1)`, attaches it to the new connection and
+  sends each open channel a `SCREEN_FULL` (the PSP's state is unknown after a drop). If the session
+  was still attached to an older connection (one the hub had not yet noticed was dead), that
+  connection is closed.
+- Unknown or expired: `SESSION(new_id, resumed=0)`; the old shell is gone, and the PSP opens a new
+  TERM in the new session.
+
+RESUME anywhere but first is a protocol error (the connection is closed). Session creation,
+resume and expiry are audit-logged.
 
 ## 4. Cells and diffs
 
@@ -168,7 +190,7 @@ and the hub sends SCREEN_FULL.
 - Max frame rate: 10 fps; min interval between frames is 100 ms.
 - PING every 5 s idle; connection is dead after 15 s without traffic.
 - Reconnect backoff: 1 s, 2 s, 4 s, capped at 10 s. Show "LINK LOST · retrying" in the status bar.
-- Session kept on hub for 30 min after disconnect.
+- Session kept on hub for 30 min after disconnect (`session_ttl`); see "Sessions".
 
 ## 6. Test vectors
 
