@@ -327,3 +327,135 @@ int deck_next_msg(const uint8_t *plain, size_t plain_len, size_t *off, deck_msg 
     *off += 4 + n;
     return 1;
 }
+
+/* ---- agent messages ---- */
+
+typedef struct {
+    const uint8_t *p;
+    size_t n, off;
+    int bad;
+} rd;
+
+static uint8_t rd_u8(rd *r)
+{
+    if (r->off + 1 > r->n) {
+        r->bad = 1;
+        return 0;
+    }
+    return r->p[r->off++];
+}
+
+static uint16_t rd_u16(rd *r)
+{
+    uint16_t lo = rd_u8(r);
+    return (uint16_t)(lo | rd_u8(r) << 8);
+}
+
+/* len u8 + bytes, at most max, into out[max + 1]. */
+static void rd_str(rd *r, size_t max, char *out)
+{
+    size_t len = rd_u8(r);
+    if (r->bad || len > max || r->off + len > r->n) {
+        r->bad = 1;
+        out[0] = 0;
+        return;
+    }
+    memcpy(out, r->p + r->off, len);
+    out[len] = 0;
+    r->off += len;
+}
+
+static int rd_end(const rd *r) { return r->bad || r->off != r->n ? -1 : 0; }
+
+static void rd_agent(rd *r, deck_agent *a)
+{
+    a->id = rd_u8(r);
+    a->state = rd_u8(r);
+    rd_str(r, DECK_MAX_AGENT_NAME, a->name);
+    rd_str(r, DECK_MAX_AGENT_SUMMARY, a->sum);
+    if (a->state > 4) r->bad = 1;
+}
+
+int deck_parse_agent_list(const uint8_t *p, size_t n, deck_agent *out, int max, int *count)
+{
+    rd r = {p, n, 0, 0};
+    int k = rd_u8(&r);
+    if (k > DECK_MAX_AGENTS || k > max) return -1;
+    for (int i = 0; i < k && !r.bad; i++) rd_agent(&r, &out[i]);
+    if (rd_end(&r) != 0) return -1;
+    *count = k;
+    return 0;
+}
+
+int deck_parse_agent_update(const uint8_t *p, size_t n, deck_agent *out)
+{
+    rd r = {p, n, 0, 0};
+    rd_agent(&r, out);
+    return rd_end(&r);
+}
+
+int deck_parse_approval_req(const uint8_t *p, size_t n, deck_approval *out)
+{
+    rd r = {p, n, 0, 0};
+    out->id = rd_u16(&r);
+    out->agent = rd_u8(&r);
+    out->prod = rd_u8(&r) != 0;
+    rd_str(&r, DECK_MAX_APPROVAL_TITLE, out->title);
+    out->n_kv = rd_u8(&r);
+    if (out->n_kv > DECK_MAX_APPROVAL_KV) return -1;
+    for (int i = 0; i < out->n_kv && !r.bad; i++) {
+        rd_str(&r, DECK_MAX_KV_KEY, out->key[i]);
+        rd_str(&r, DECK_MAX_KV_VALUE, out->val[i]);
+    }
+    return rd_end(&r);
+}
+
+int deck_parse_approval_done(const uint8_t *p, size_t n, uint16_t *id, uint8_t *outcome)
+{
+    rd r = {p, n, 0, 0};
+    *id = rd_u16(&r);
+    *outcome = rd_u8(&r);
+    if (*outcome > 4) return -1;
+    return rd_end(&r);
+}
+
+int deck_parse_notify(const uint8_t *p, size_t n, uint8_t *level, char text[DECK_MAX_NOTIFY + 1])
+{
+    rd r = {p, n, 0, 0};
+    *level = rd_u8(&r);
+    rd_str(&r, DECK_MAX_NOTIFY, text);
+    return rd_end(&r);
+}
+
+void deck_put_approval_resp(deck_link *l, uint8_t chan, uint16_t id, uint8_t decision, const char *note, size_t n)
+{
+    uint8_t b[4 + DECK_MAX_NOTE];
+    if (n > DECK_MAX_NOTE) {
+        l->tx_overflow = 1;
+        return;
+    }
+    put_le16(b, id);
+    b[2] = decision;
+    b[3] = (uint8_t)n;
+    if (n) memcpy(b + 4, note, n);
+    deck_put(l, DECK_APPROVAL_RESP, chan, b, 4 + n);
+}
+
+void deck_put_agent_cmd(deck_link *l, uint8_t chan, uint8_t agent, const char *cmd, size_t n)
+{
+    uint8_t b[2 + DECK_MAX_INPUT_LINE];
+    if (n > DECK_MAX_INPUT_LINE) {
+        l->tx_overflow = 1;
+        return;
+    }
+    b[0] = agent;
+    b[1] = (uint8_t)n;
+    if (n) memcpy(b + 2, cmd, n);
+    deck_put(l, DECK_AGENT_CMD, chan, b, 2 + n);
+}
+
+void deck_put_detail_req(deck_link *l, uint8_t chan, uint8_t what, uint16_t id)
+{
+    uint8_t b[3] = {what, (uint8_t)id, (uint8_t)(id >> 8)};
+    deck_put(l, DECK_DETAIL_REQ, chan, b, sizeof b);
+}

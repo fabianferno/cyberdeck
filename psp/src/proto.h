@@ -25,6 +25,13 @@ enum {
     DECK_CURSOR = 0x22,
     DECK_INPUT_LINE = 0x30,
     DECK_INPUT_KEY = 0x31,
+    DECK_AGENT_LIST = 0x40,
+    DECK_AGENT_UPDATE = 0x41,
+    DECK_APPROVAL_REQ = 0x42,
+    DECK_APPROVAL_RESP = 0x43,
+    DECK_AGENT_CMD = 0x44,
+    DECK_DETAIL_REQ = 0x45,
+    DECK_APPROVAL_DONE = 0x46,
     DECK_NOTIFY = 0x50,
     DECK_BENCH_REQ = 0x60,
     DECK_BENCH_DATA = 0x61,
@@ -40,6 +47,18 @@ enum { DECK_KIND_TERM = 1, DECK_KIND_AGENTS, DECK_KIND_CHAT, DECK_KIND_LOGS, DEC
 #define DECK_CONFIRM_SIZE 16
 #define DECK_SEED_SIZE 48    /* ephemeral private key[32] | nonce_c[16] */
 #define DECK_MAX_INPUT_LINE 240
+#define DECK_MAX_NOTIFY 60
+#define DECK_MAX_AGENTS 32
+#define DECK_MAX_AGENT_NAME 14
+#define DECK_MAX_AGENT_SUMMARY 40
+#define DECK_MAX_APPROVAL_TITLE 48
+#define DECK_MAX_APPROVAL_KV 4
+#define DECK_MAX_KV_KEY 12
+#define DECK_MAX_KV_VALUE 44
+#define DECK_MAX_NOTE 240
+
+enum { DECK_DENY = 0, DECK_APPROVE = 1, DECK_SNOOZE = 2 };
+enum { DECK_DETAIL_AGENT = 1, DECK_DETAIL_APPROVAL = 2 };
 #define DECK_HANDSHAKE_TIMEOUT_MS 5000 /* the hub drops unauthenticated peers after 3 s */
 #define DECK_IDLE_TIMEOUT_MS 15000     /* PROTOCOL.md §5: dead after 15 s without traffic */
 
@@ -135,6 +154,34 @@ int deck_poll(deck_link *l, int timeout_ms);
 
 /* Iterate the messages of a frame: 1 = message returned, 0 = end, -1 = malformed. */
 int deck_next_msg(const uint8_t *plain, size_t plain_len, size_t *off, deck_msg *m);
+
+/* ---- agent messages (decoders validate every length limit; strings are
+ * copied NUL-terminated, in font-atlas encoding) ---- */
+
+typedef struct {
+    uint8_t id, state;
+    char name[DECK_MAX_AGENT_NAME + 1];
+    char sum[DECK_MAX_AGENT_SUMMARY + 1];
+} deck_agent;
+
+typedef struct {
+    uint16_t id;
+    uint8_t agent, prod, n_kv;
+    char title[DECK_MAX_APPROVAL_TITLE + 1];
+    char key[DECK_MAX_APPROVAL_KV][DECK_MAX_KV_KEY + 1];
+    char val[DECK_MAX_APPROVAL_KV][DECK_MAX_KV_VALUE + 1];
+} deck_approval;
+
+/* All return 0, or -1 for a malformed payload. */
+int deck_parse_agent_list(const uint8_t *p, size_t n, deck_agent *out, int max, int *count);
+int deck_parse_agent_update(const uint8_t *p, size_t n, deck_agent *out);
+int deck_parse_approval_req(const uint8_t *p, size_t n, deck_approval *out);
+int deck_parse_approval_done(const uint8_t *p, size_t n, uint16_t *id, uint8_t *outcome);
+int deck_parse_notify(const uint8_t *p, size_t n, uint8_t *level, char text[DECK_MAX_NOTIFY + 1]);
+
+void deck_put_approval_resp(deck_link *l, uint8_t chan, uint16_t id, uint8_t decision, const char *note, size_t n);
+void deck_put_agent_cmd(deck_link *l, uint8_t chan, uint8_t agent, const char *cmd, size_t n);
+void deck_put_detail_req(deck_link *l, uint8_t chan, uint8_t what, uint16_t id);
 
 uint16_t deck_le16(const uint8_t *p);
 uint32_t deck_le32(const uint8_t *p);

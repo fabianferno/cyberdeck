@@ -155,9 +155,61 @@ static int encode_vec(const struct msg_vec *v)
     case DECK_INPUT_LINE: deck_put_input_line(&tl, v->chan, (const char *)p + 1, p[0]); break;
     case DECK_INPUT_KEY: deck_put_input_key(&tl, v->chan, p[0], p[1]); break;
     case DECK_BENCH_REQ: deck_put_bench_req(&tl, v->chan, deck_le32(p), deck_le16(p + 4)); break;
+    case DECK_APPROVAL_RESP: deck_put_approval_resp(&tl, v->chan, deck_le16(p), p[2], (const char *)p + 4, p[3]); break;
+    case DECK_AGENT_CMD: deck_put_agent_cmd(&tl, v->chan, p[0], (const char *)p + 2, p[1]); break;
+    case DECK_DETAIL_REQ: deck_put_detail_req(&tl, v->chan, p[0], deck_le16(p + 1)); break;
     default: return 0;
     }
     return 1;
+}
+
+static const struct msg_vec *find_vec(const char *name)
+{
+    for (size_t i = 0; i < sizeof MSG_VECS / sizeof MSG_VECS[0]; i++)
+        if (strcmp(MSG_VECS[i].name, name) == 0) return &MSG_VECS[i];
+    return NULL;
+}
+
+/* The decoders against the Go encoder's bytes, and their limits. */
+static void test_agent_decoders(void)
+{
+    static deck_agent ag[DECK_MAX_AGENTS];
+    static deck_approval ap;
+    int n = 0;
+    const struct msg_vec *v = find_vec("AGENT_LIST");
+    expect("decode AGENT_LIST", v && deck_parse_agent_list(v->payload, v->payload_len, ag, DECK_MAX_AGENTS, &n) == 0 &&
+                                    n == 2 && ag[0].id == 1 && strcmp(ag[0].name, "qm") == 0 &&
+                                    strcmp(ag[0].sum, "ok") == 0 && ag[1].state == 2 && ag[1].sum[0] == 0);
+    expect("AGENT_LIST over the caller's capacity rejected",
+           v && deck_parse_agent_list(v->payload, v->payload_len, ag, 1, &n) != 0);
+    v = find_vec("AGENT_UPDATE");
+    expect("decode AGENT_UPDATE", v && deck_parse_agent_update(v->payload, v->payload_len, &ag[0]) == 0 &&
+                                      ag[0].id == 3 && ag[0].state == 3 && strcmp(ag[0].sum, "down") == 0);
+    expect("AGENT_UPDATE with a trailing byte rejected",
+           v && deck_parse_agent_update(v->payload, v->payload_len + 1, &ag[0]) != 0);
+    v = find_vec("APPROVAL_REQ");
+    expect("decode APPROVAL_REQ", v && deck_parse_approval_req(v->payload, v->payload_len, &ap) == 0 &&
+                                      ap.id == 0x0102 && ap.agent == 1 && ap.prod && strcmp(ap.title, "Go?") == 0 &&
+                                      ap.n_kv == 1 && strcmp(ap.key[0], "WHY") == 0 && strcmp(ap.val[0], "x") == 0);
+    uint16_t id = 0;
+    uint8_t outcome = 0, level = 0;
+    char text[DECK_MAX_NOTIFY + 1];
+    v = find_vec("APPROVAL_DONE");
+    expect("decode APPROVAL_DONE", v && deck_parse_approval_done(v->payload, v->payload_len, &id, &outcome) == 0 &&
+                                       id == 0x0102 && outcome == 3);
+    v = find_vec("NOTIFY");
+    expect("decode NOTIFY", v && deck_parse_notify(v->payload, v->payload_len, &level, text) == 0 && level == 1 &&
+                                strcmp(text, "hi") == 0);
+
+    static uint8_t big[2 + 61];
+    big[0] = 0, big[1] = 61;
+    expect("NOTIFY over 60 bytes rejected", deck_parse_notify(big, sizeof big, &level, text) != 0);
+    static const uint8_t bad_title[] = {1, 0, 1, 0, 49};
+    expect("APPROVAL_REQ title over 48 rejected", deck_parse_approval_req(bad_title, sizeof bad_title, &ap) != 0);
+    static const uint8_t five_kv[] = {1, 0, 1, 0, 0, 5};
+    expect("APPROVAL_REQ with 5 KV lines rejected", deck_parse_approval_req(five_kv, sizeof five_kv, &ap) != 0);
+    static const uint8_t bad_state[] = {1, 9, 0, 0};
+    expect("agent state out of range rejected", deck_parse_agent_update(bad_state, sizeof bad_state, &ag[0]) != 0);
 }
 
 static void test_messages(void)
@@ -184,6 +236,7 @@ static void test_messages(void)
                               memcmp(tl.tx + 2, v->packed, v->packed_len) == 0);
         }
     }
+    test_agent_decoders();
     deck_link_init_plain(&tl, -1);
     deck_put_input_line(&tl, 0, "x", DECK_MAX_INPUT_LINE + 1);
     expect("INPUT_LINE over 240 bytes refused", tl.tx_overflow);

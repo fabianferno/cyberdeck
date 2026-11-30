@@ -1,4 +1,4 @@
-# Handoff — state as of 2026-11-30 (third session)
+# Handoff — state as of 2026-11-30 (fourth session)
 
 Checkpoint for whoever picks this up next (human or agent: Claude Code, Antigravity, Grok Build). Read `AGENTS.md` first; this file only
 covers what is not obvious from the code and the other docs.
@@ -15,7 +15,7 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 | M4 Monocypher on PSP | **Host side done.** `proto.c` does the handshake + AEAD; the self-test passes every vector on the host and the C client runs the bench against the real hub. Not yet run on the PSP or in PPSSPP. |
 | M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
 | M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
-| M7 agents | Not started (needs answers from the user, below). |
+| M7 agents | **Done except a real adapter.** Adapter interface + manager + **demo adapter** on the hub (`demo_agents = true`); AGENTS channel; PSP AGENTS tab with the approval dialog (hold ✕ 1 s for prod, note, deny, snooze, view), detail view and commands; `deckcli agents`. The C tab is driven against the hub in `make test`. The first real adapter (QM on Fly.io) waits for the user to say how QM is controlled. |
 | M8 resilience | **Session resume done** (hub keeps the shell for `session_ttl`, PSP reconnects with backoff and RESUMEs; tested with the C client dropping its socket mid-session). Macros (△), snooze: not started. |
 
 `make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
@@ -27,6 +27,9 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 `EBOOT.PBP` + `deck.key` + `deck.cfg`, then self-test → □ plaintext bench → △ encrypted bench → ✕
 TERM). Bring back: the self-test line and crypto timings, both `bench.txt` blocks, and how TERM
 feels (RTT/K/s in the status bar while output scrolls).
+
+In the same session: the AGENTS tab with the demo agents (PSP_SETUP step 3): does hold-✕ feel
+right, is the dialog readable on the real screen?
 
 Then, in order:
 
@@ -96,6 +99,18 @@ New this session:
   connection takes it over and closes the old connection. Leaving TERM with ○ while the link is
   *up* sends CLOSE (hangs the shell up); leaving while it is *down* keeps the shell for
   `session_ttl`.
+- **AGENTS channel** (fourth session): new message `APPROVAL_DONE` (0x46: id + outcome) so the PSP's
+  queue follows the hub (decided elsewhere, expired, snoozed, withdrawn). The channel syncs the
+  latest state at most 4×/s instead of replaying events (constraint 3). DETAIL_REQ is answered with
+  a word-wrapped SCREEN_FULL (seq 0, not ACKed) on the agents channel; no scrolling yet (30 rows).
+  The adapter interface differs from the SPEC sketch: adapters push through a `Sink` (Agent,
+  Approve, Withdraw) with their own string keys, and the manager assigns the u8/u16 wire IDs.
+  AGENTS replaced the UI.md right-hand panel with a bottom panel (no room in 60 columns). The PSP
+  holds up to 8 approvals; more stay on the hub and arrive after a reconnect. Snooze is 10 min.
+- **Deck navigation**: the menu's ✕ opens AGENTS (home); R/L go to TERM; ○ with the keyboard
+  hidden returns to AGENTS; ○ in AGENTS returns to the menu without hanging up the shell (it is
+  resumed next time). TERM is opened on its first visit, not at connect. After `exit`, START opens
+  a new shell in the same session. The keepalive PING runs whatever the tab.
 - **Agent instructions** (third session): `AGENTS.md` is the single source (Antigravity reads it
   directly). `CLAUDE.md` imports it with `@AGENTS.md` and also says in plain words to read it.
   Grok Build's docs (docs.x.ai/build) did not document AGENTS.md or a GROK.md; they mention a
@@ -120,7 +135,9 @@ New this session:
 
 ## Still open (ask the user)
 
-- Which agents come first and how each is controlled (needed for M7; first adapter is QM on Fly.io).
+- **How QM on Fly.io is controlled** (HTTP API? CLI? webhook? Slack?), and what an approval looks
+  like there. That is the only missing piece of M7: a real adapter implements `agents.Adapter`
+  (hub/agents/agents.go) like `demo.go` does, and gets a hub.toml section.
 - EC2 region, OS and port. Do not deploy or touch security groups without asking.
 - Confirm Grok Build picks up the instructions (open the repo in `grok` and ask what the hard
   constraints are). If not, a `GROK.md` copy or symlink of AGENTS.md is the fallback.

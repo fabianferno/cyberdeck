@@ -209,6 +209,13 @@ int main(int argc, char **argv)
     for (int i = 0; i < 100 && tc.state != TC_CLOSED; i++) pump(50);
     if (tc.state != TC_CLOSED) die("no 'shell exited' notice");
     printf("shell closed: %s\n", tc.notice);
+    press(BTN_START); /* a new shell in the same session */
+    for (int i = 0; i < 100 && tc.state != TC_OPEN; i++) pump(50);
+    if (tc.state != TC_OPEN) die("START did not open a new shell");
+    tc_type_text(&tc, "echo new-$((5*5))");
+    press(BTN_START);
+    wait_for("new-25");
+    printf("new shell after exit\n");
     tcp_close(fd);
     deck_link_wipe(&link_);
     return 0;

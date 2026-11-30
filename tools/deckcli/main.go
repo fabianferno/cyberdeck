@@ -6,6 +6,8 @@
 //	deckcli -addr host:7878 -key deck.key bench [-bytes 262144] [-chunk 1024]
 //	deckcli -addr host:7878 -key deck.key term                 interactive shell (Ctrl-] quits)
 //	deckcli -addr host:7878 -key deck.key term -line < cmds    run lines, print the final screen
+//	deckcli -addr host:7878 -key deck.key agents [-once]       agent list, approvals, notices
+//	deckcli -addr host:7878 -key deck.key agents -approve 1 [-note text]   (or -deny / -snooze)
 package main
 
 import (
@@ -42,7 +44,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() == 0 {
-		return errors.New("missing command: ping, bench or term")
+		return errors.New("missing command: ping, bench, term or agents")
 	}
 	cmd, rest := fs.Arg(0), fs.Args()[1:]
 
@@ -78,8 +80,28 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		op = func(l *link) error { return l.term(ctx, *lineMode, *settle) }
+	case "agents":
+		sub := flag.NewFlagSet("agents", flag.ContinueOnError)
+		once := sub.Bool("once", false, "print the current state and exit")
+		approve := sub.Uint("approve", 0, "approve this approval id, then exit")
+		deny := sub.Uint("deny", 0, "deny this approval id, then exit")
+		snooze := sub.Uint("snooze", 0, "snooze this approval id, then exit")
+		note := sub.String("note", "", "note sent with the decision")
+		if err := sub.Parse(rest); err != nil {
+			return err
+		}
+		decide, id := "", uint(0)
+		for name, v := range map[string]uint{"approve": *approve, "deny": *deny, "snooze": *snooze} {
+			if v != 0 {
+				if decide != "" {
+					return errors.New("agents: one of -approve, -deny, -snooze")
+				}
+				decide, id = name, v
+			}
+		}
+		op = func(l *link) error { return l.agents(ctx, *once, decide, id, *note) }
 	default:
-		return fmt.Errorf("unknown command %q: want ping, bench or term", cmd)
+		return fmt.Errorf("unknown command %q: want ping, bench, term or agents", cmd)
 	}
 
 	psk, err := os.ReadFile(*keyFile)

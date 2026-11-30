@@ -54,6 +54,7 @@ typedef struct {
     int have_session;
     int resuming; /* RESUME sent, SESSION not yet received */
     uint32_t resumes;
+    const char *badge; /* hint-bar badge set by the app (approvals waiting), may be NULL */
 } term_client;
 
 void tc_init(term_client *t, deck_link *link, uint8_t chan);
@@ -81,6 +82,9 @@ int tc_tick(term_client *t);
 /* Composes the whole frame. st supplies the parts only the platform knows
  * (Wi-Fi, battery, clock, link state); the TERM fields are filled in here. */
 void tc_compose(term_client *t, deck_frame *f, ui_status *st);
+
+/* Shows a notice in the label row (e.g. from the AGENTS channel). */
+void tc_notice(term_client *t, const char *text);
 
 /* Helpers used by tests and macros. */
 int tc_type_text(term_client *t, const char *s);

@@ -37,6 +37,8 @@ static void notice(term_client *t, const char *text, size_t n)
     t->notice_until = plat_now_us() + 4000000u;
 }
 
+void tc_notice(term_client *t, const char *text) { notice(t, text, strlen(text)); }
+
 int tc_open(term_client *t)
 {
     deck_put_open(t->link, t->chan, DECK_KIND_TERM);
@@ -194,6 +196,13 @@ static void activate(term_client *t, kb_key k)
 
 int tc_on_buttons(term_client *t, unsigned p)
 {
+    if (t->state == TC_CLOSED && (p & BTN_START)) {
+        /* A new shell in the same session. */
+        t->state = TC_OPENING;
+        t->notice[0] = 0;
+        screen_init(&t->scr, DECK_GRID_COLS, TC_VIEW_ROWS, A(PAL_FG, PAL_BG));
+        return tc_open(t);
+    }
     if (p & BTN_SELECT) t->raw = !t->raw;
     if (t->kbd_visible) {
         if (p & BTN_UP) kbd_move(&t->kbd, 0, -1);
@@ -313,12 +322,12 @@ void tc_compose(term_client *t, deck_frame *f, ui_status *st)
     } else if (t->state == TC_OPENING) {
         ui_text(f, 1, lr, " OPENING SHELL\xa3 ", A(PAL_DIM, PAL_BG));
     } else if (t->state == TC_CLOSED) {
-        ui_text(f, 1, lr, " SHELL CLOSED \xa2 \x83 TO LEAVE ", A(PAL_ERR, PAL_BG));
+        ui_text(f, 1, lr, " SHELL CLOSED \xa2 START: NEW SHELL ", A(PAL_ERR, PAL_BG));
     } else {
         ui_text(f, 1, lr, t->raw ? " RAW MODE \xa2 KEYS SENT LIVE " : " LINE MODE \xa2 LOCAL ECHO ",
                 A(t->raw ? PAL_WARN : PAL_FAINT, PAL_BG));
     }
     draw_editor(t, f);
     if (t->kbd_visible) kbd_draw(&t->kbd, f, TC_KBD_ROW);
-    ui_hint_bar(f, hints(t), NULL);
+    ui_hint_bar(f, hints(t), t->badge);
 }

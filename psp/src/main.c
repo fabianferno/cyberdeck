@@ -3,7 +3,7 @@
  * On start: runs the crypto/protocol self-test (the Go-generated vectors, on
  * device), times the crypto, loads deck.cfg and deck.key. Menu:
  *
- *   X         TERM: a shell on the hub (encrypted; needs deck.key)
+ *   X         the deck: AGENTS (home) and TERM on the hub (encrypted; needs deck.key)
  *   TRIANGLE  encrypted bench against the hub (host:port)
  *   SQUARE    plaintext bench against tools/benchhub (host:bench_port, LAN only)
  *   SELECT    run the self-test again
@@ -34,9 +34,10 @@
 #include "render.h"
 #include "rng.h"
 #include "selftest.h"
+#include "agentsclient.h"
 #include "termclient.h"
 
-PSP_MODULE_INFO("DECK", 0, 0, 8);
+PSP_MODULE_INFO("DECK", 0, 0, 9);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 PSP_HEAP_SIZE_KB(4096); /* leave the rest of user memory for the net modules */
 
@@ -454,44 +455,66 @@ static uint64_t backoff_us(int attempt)
     return (s > 10 ? 10 : s) * 1000000u;
 }
 
-/* Runs the TERM tab until the user leaves. A dropped link is retried in the
- * background; the shell on the hub keeps running, and RESUME brings this
- * screen back to it. */
-static void run_term(const deck_config *cfg)
+/* The deck: AGENTS (home) and TERM over one encrypted connection, until
+ * the user leaves for the menu. A dropped link is retried in the background;
+ * the shell keeps running on the hub and RESUME brings it back, and the
+ * AGENTS view is reopened (the hub resends its state). Leaving does not
+ * hang up the shell either: coming back within session_ttl resumes it. */
+static agents_client agents_;
+static int deck_ready; /* term_/agents_ initialised (kept across visits) */
+static int term_opened;
+
+static int deck_start(int fd_ok)
+{
+    if (!fd_ok) return -1;
+    if (!deck_ready) {
+        tc_init(&term_, &link_, 1);
+        ac_init(&agents_, &link_, 2);
+        deck_ready = 1;
+    }
+    /* RESUME must be the first message of a connection. */
+    if (term_opened && tc_resume(&term_) != TC_OK) return -1;
+    return ac_open(&agents_) == AC_OK ? 0 : -1;
+}
+
+static void run_deck(const deck_config *cfg)
 {
     /* Draw through the cached VRAM mapping and write the cache back once per
      * frame: much cheaper than uncached pixel stores. */
     uint32_t *vram = (uint32_t *)(0x40000000u | (uint32_t)sceGeEdramGetAddr()); /* uncached: for the display */
     uint32_t *fb = (uint32_t *)((uint32_t)vram & ~0x40000000u);                  /* cached: for drawing */
-    int fd = -1, link = LINK_DOWN, attempt = 0;
+    int fd = -1, link = LINK_DOWN, attempt = 0, tab = TAB_AGENTS;
     unsigned held = 0, repeat_mask = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_SQUARE;
     uint64_t held_since = 0, last_repeat = 0, retry_at = 0;
+    uint32_t seen_notice = 0;
 
     if (connect_secure(cfg, &fd, 0) != 0) return;
-    tc_init(&term_, &link_, 1);
-    if (tc_open(&term_) != TC_OK) goto out;
+    if (deck_start(1) != 0) goto out;
     link = LINK_UP;
+    seen_notice = agents_.notice_seq;
     sceDisplaySetFrameBuf(vram, FB_STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
     render_init(&rend_);
 
     for (;;) {
         uint64_t now = plat_now_us();
 
-        /* Network: handle everything that has arrived, without blocking. */
+        /* Network: hand every frame to both tabs (each takes its channel). */
         while (link == LINK_UP) {
             int rc = deck_poll(&link_, 0);
             if (rc == 0) break;
             size_t n;
             if (rc < 0 || deck_recv_frame(&link_, &n) != 0 ||
-                tc_on_frame(&term_, link_.rx, n, n + 2 + DECK_TAG_SIZE) != TC_OK) {
+                tc_on_frame(&term_, link_.rx, n, n + 2 + DECK_TAG_SIZE) != TC_OK ||
+                ac_on_frame(&agents_, link_.rx, n) != AC_OK) {
                 link = LINK_LOST;
                 break;
             }
             rng_mix_u64(plat_now_us());
         }
+        /* Keepalive and RTT for both tabs live in the term client. */
         if (link == LINK_UP && tc_tick(&term_) != TC_OK) link = LINK_LOST;
 
-        /* Lost: drop the socket, retry with backoff, RESUME the session. */
+        /* Lost: drop the socket, retry with backoff, resume. */
         if (link == LINK_LOST && fd >= 0) {
             tcp_close(fd);
             deck_link_wipe(&link_);
@@ -500,15 +523,16 @@ static void run_term(const deck_config *cfg)
             retry_at = now + backoff_us(0);
         }
         if (link == LINK_LOST && now >= retry_at) {
-            /* Show "retrying" before the attempt, which can block for a few
+            /* Show "connecting" before the attempt, which can block for a few
              * seconds (connect timeout, handshake). */
             ui_status st;
             memset(&st, 0, sizeof st);
             platform_status(&st);
             st.link = LINK_CONNECTING;
-            tc_compose(&term_, &frame_, &st);
+            if (tab == TAB_TERM) tc_compose(&term_, &frame_, &st);
+            else ac_compose(&agents_, &frame_, &st);
             if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
-            if (wifi_poll(cfg) == 0 && connect_secure(cfg, &fd, 1) == 0 && tc_resume(&term_) == TC_OK) {
+            if (wifi_poll(cfg) == 0 && connect_secure(cfg, &fd, 1) == 0 && deck_start(1) == 0) {
                 link = LINK_UP;
             } else {
                 if (fd >= 0) tcp_close(fd), deck_link_wipe(&link_);
@@ -529,39 +553,59 @@ static void run_term(const deck_config *cfg)
             last_repeat = now;
         }
         held = now_b;
-        if (pressed) {
-            if (link == LINK_UP) {
+        if (link == LINK_UP) {
+            if (tab == TAB_AGENTS) {
+                /* Called every frame: the prod hold needs the held state. */
+                int rc = ac_on_buttons(&agents_, pressed, now_b);
+                if (rc == AC_LEAVE) break;
+                if (rc == AC_ERROR) link = LINK_LOST;
+                if (rc == AC_TO_TERM) {
+                    tab = TAB_TERM;
+                    if (!term_opened) {
+                        term_opened = 1;
+                        if (tc_open(&term_) != TC_OK) link = LINK_LOST;
+                    }
+                }
+            } else if (pressed) {
                 int rc = tc_on_buttons(&term_, pressed);
-                if (rc == TC_LEAVE) break;
+                if (rc == TC_LEAVE) tab = TAB_AGENTS; /* ○ with the keyboard hidden */
                 if (rc == TC_ERROR) link = LINK_LOST;
-            } else if (pressed & BTN_CIRCLE) {
-                break; /* give up on the link; the hub keeps the shell for session_ttl */
-            } else if (pressed & BTN_CROSS) {
-                retry_at = now; /* retry now */
             }
+        } else if (pressed & BTN_CIRCLE) {
+            break; /* give up on the link; the hub keeps the shell for session_ttl */
+        } else if (pressed & BTN_CROSS) {
+            retry_at = now; /* retry now */
+        }
+
+        /* Agent notices also show in TERM. */
+        if (agents_.notice_seq != seen_notice) {
+            seen_notice = agents_.notice_seq;
+            if (tab == TAB_TERM) tc_notice(&term_, agents_.notice);
         }
 
         ui_status st;
         memset(&st, 0, sizeof st);
         platform_status(&st);
         st.link = link;
-        tc_compose(&term_, &frame_, &st);
+        st.rtt_ms = term_.rtt_ms;
+        if (tab == TAB_TERM) {
+            term_.badge = ac_badge(&agents_);
+            tc_compose(&term_, &frame_, &st);
+        } else {
+            ac_compose(&agents_, &frame_, &st);
+        }
         if (link != LINK_UP) ui_hint_bar(&frame_, "\x87 RETRY NOW  \x83 LEAVE (THE SHELL KEEPS RUNNING)", NULL);
         if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
         sceDisplayWaitVblankStart();
     }
 out:
-    if (link == LINK_UP) {
-        deck_put_close(&link_, 1);
-        deck_flush(&link_);
-    }
-    if (fd >= 0) tcp_close(fd);
+    if (fd >= 0) tcp_close(fd); /* no CLOSE: the hub keeps the shell for session_ttl */
     deck_link_wipe(&link_);
 }
 
 /* ---- menu ---- */
 
-enum { ACT_EXIT, ACT_TERM, ACT_SECURE, ACT_PLAIN, ACT_SELFTEST };
+enum { ACT_EXIT, ACT_DECK, ACT_SECURE, ACT_PLAIN, ACT_SELFTEST };
 
 static int wait_action(const deck_config *cfg, int net_ok)
 {
@@ -572,7 +616,7 @@ static int wait_action(const deck_config *cfg, int net_ok)
     color(COL_TEXT);
     say("\n");
     if (can_secure) {
-        say("X: TERM, a shell on the hub (%s:%u)\n", cfg->host, (unsigned)cfg->port);
+        say("X: DECK (agents + shell) on the hub %s:%u\n", cfg->host, (unsigned)cfg->port);
         say("TRIANGLE: encrypted bench\n");
     }
     if (can_plain) say("SQUARE: plaintext bench (%s:%u, LAN only)\n", cfg->host, (unsigned)cfg->bench_port);
@@ -582,7 +626,7 @@ static int wait_action(const deck_config *cfg, int net_ok)
         unsigned pressed = pad.Buttons & ~prev;
         prev = pad.Buttons;
         if (pressed) rng_mix_u64(plat_now_us() ^ (uint64_t)pad.Lx << 48 ^ (uint64_t)pad.Ly << 56);
-        if ((pressed & PSP_CTRL_CROSS) && can_secure) return ACT_TERM;
+        if ((pressed & PSP_CTRL_CROSS) && can_secure) return ACT_DECK;
         if ((pressed & PSP_CTRL_TRIANGLE) && can_secure) return ACT_SECURE;
         if ((pressed & PSP_CTRL_SQUARE) && can_plain) return ACT_PLAIN;
         if (pressed & PSP_CTRL_SELECT) return ACT_SELFTEST;
@@ -631,8 +675,8 @@ int main(int argc, char **argv)
         }
         if (ensure_wifi(&cfg) != 0) continue;
         entropy_jitter(64);
-        if (act == ACT_TERM) {
-            run_term(&cfg);
+        if (act == ACT_DECK) {
+            run_deck(&cfg);
             pspDebugScreenInit(); /* the debug screen redraws over the grid */
             title();
             continue;

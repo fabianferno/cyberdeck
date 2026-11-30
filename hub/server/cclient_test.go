@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fabianferno/cyberdeck/hub/agents"
 )
 
 // buildCClient compiles the PSP's network client (psp/src: proto.c with
@@ -151,7 +154,7 @@ func TestCTermClientAgainstHub(t *testing.T) {
 		t.Fatalf("host_term: %v\n%s", err, out)
 	}
 	for _, want := range []string{"term open: 60x26", `screen shows "PSP-42"`, "resumed the same shell after a reconnect", `screen shows "raw-5"`,
-		`screen shows "/usr/bin"`, "shell closed: shell exited"} {
+		`screen shows "/usr/bin"`, "shell closed: shell exited", "new shell after exit"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("missing %q in output:\n%s", want, out)
 		}
@@ -174,5 +177,47 @@ func TestCClientConnectRefusedFailsFast(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("took %s", d)
+	}
+}
+
+// M7 PSP side: the C AGENTS tab against the hub's demo adapter. Writes
+// build/agents.ppm and build/approval.ppm (what the PSP will show).
+func TestCAgentsClientAgainstHub(t *testing.T) {
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("no C compiler")
+	}
+	bin := filepath.Join(t.TempDir(), "host_agents")
+	psp := "../../psp/"
+	srcs := []string{"tests/host_agents.c", "src/agentsclient.c", "src/kbd.c", "src/lineedit.c", "src/screen.c",
+		"src/ui.c", "src/render.c", "src/font.c", "src/proto.c", "src/net_tcp.c", "src/rng.c",
+		"src/monocypher/monocypher.c"}
+	args := []string{"-std=c99", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra",
+		"-Werror", "-I" + psp + "src", "-I" + psp + "src/monocypher", "-o", bin}
+	for _, s := range srcs {
+		args = append(args, psp+s)
+	}
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("building host_agents: %v\n%s", err, out)
+	}
+	m := agents.NewManager(&agents.Demo{Start: 50 * time.Millisecond, Every: 300 * time.Millisecond, Tick: 100 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.Run(ctx)
+	addr := startServer(t, func(c *Config) { c.Agents = m })
+	keyFile := filepath.Join(t.TempDir(), "deck.key")
+	os.WriteFile(keyFile, testPSK, 0o600)
+	host, port, _ := net.SplitHostPort(addr)
+	os.MkdirAll("../../build", 0o755)
+	out, err := exec.Command(bin, "-k", keyFile, host, port, "../../build/agents.ppm", "../../build/approval.ppm").CombinedOutput()
+	if err != nil {
+		t.Fatalf("host_agents: %v\n%s", err, out)
+	}
+	for _, want := range []string{"agents: 5, approvals waiting: 2", "early release: nothing sent",
+		"prod approval: approved after a 1 s hold, deploy release 1.4 live", "denied with note: ci branch cleanup skipped (later)",
+		"command: scraper back up after restart", "snoozed: 1 left"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
 	}
 }

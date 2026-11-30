@@ -47,7 +47,7 @@ menu:
 
 | Button | What |
 |---|---|
-| ✕ | **TERM**: a shell on the hub over the encrypted link (needs `deck.key`, self-test must pass) |
+| ✕ | **The deck**: AGENTS (home) and TERM on the hub over the encrypted link (needs `deck.key`, self-test must pass) |
 | △ | **Encrypted** bench against the hub (`host:port`) |
 | □ | **Plaintext** bench against `tools/benchhub` (`host:bench_port`, LAN only; shown only if `bench_port` is set) |
 | SELECT | Run the self-test again |
@@ -98,7 +98,13 @@ Loader if the PSP was powered off, then Game → Memory Stick → Deck.
 1. First screen: `self  N/N vector checks passed` in green. A red FAIL line means the C crypto
    disagrees with the Go hub on this CPU: stop and report it (with the crypto timing lines).
 2. □ (plaintext bench), then △ (encrypted bench). Report both blocks from `bench.txt`.
-3. ✕ (TERM). Expected: the status bar, a shell prompt, "LINE MODE · LOCAL ECHO", the keyboard.
+3. ✕ (the deck). AGENTS opens first: with `demo_agents = true` (the example hub.toml) there are
+   five fake agents, and after 3 s two approvals ("2 NEEDS YOU · SELECT"). Try: SELECT opens the
+   oldest (a PROD migration): tap ✕ (nothing happens), then hold ✕ for a second (the bar fills,
+   it is approved, "deploy" goes RUN → DONE). SELECT again, □ to type a note, START, ○ to deny.
+   △ on an agent shows its detail; □ sends it a command (try `restart` on "scraper"). New approvals
+   come 45 s after both are answered; START snoozes one for 10 minutes.
+4. R switches to TERM. Expected: the status bar, a shell prompt, "LINE MODE · LOCAL ECHO", the keyboard.
    Try: type `ls` with the d-pad and ✕, START to run it; L to recall it; SELECT for raw mode and
    run `top` or `vim` (○ hides the keyboard so the d-pad sends arrows); `exit` ends the shell.
    Note the E2E RTT and K/s in the status bar while `ls -la /usr/bin` scrolls.
@@ -109,7 +115,7 @@ TERM controls (keyboard shown / hidden):
 |---|---|---|
 | D-pad | move on the keyboard | line mode: ↑↓ history, ←→ cursor · raw mode: arrow keys |
 | ✕ | type the key | show the keyboard |
-| ○ | hide the keyboard | leave TERM (back to the menu) |
+| ○ | hide the keyboard | back to AGENTS |
 | □ | backspace | backspace |
 | START | ENTER (send the line) | ENTER |
 | L / R | line mode: history / TAB-complete · raw mode: ← / → | same |
@@ -120,8 +126,10 @@ character is on one of them. `^C`, `ESC` and `TAB` are on the bottom row.
 
 If the link drops, the status bar shows LINK LOST / CONNECTING and the PSP retries by itself (1 s,
 2 s, 4 s, then every 10 s; ✕ retries at once). On reconnect it RESUMEs the **same shell**, which kept
-running on the hub ("link back: same shell"). ○ while the link is down leaves TERM; the shell stays
-on the hub for `session_ttl` (30 min). To try it: start `top`, walk out of Wi-Fi range or switch the
+running on the hub ("link back: same shell"), and AGENTS is refreshed. ○ while the link is down
+goes back to the menu; the shell stays on the hub for `session_ttl` (30 min), and so it does when
+you leave with ○ from AGENTS: ✕ in the menu resumes it. After `exit`, START in TERM opens a new
+shell. To try it: start `top`, walk out of Wi-Fi range or switch the
 WLAN switch off for a few seconds, then back on.
 
 The app also writes `deck.seed` (64 random bytes, refreshed every start) to help seed its RNG; it

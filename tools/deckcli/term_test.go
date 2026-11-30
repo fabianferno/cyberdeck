@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/fabianferno/cyberdeck/hub/agents"
 	"github.com/fabianferno/cyberdeck/hub/proto"
 	"github.com/fabianferno/cyberdeck/hub/server"
 )
@@ -78,5 +81,28 @@ func TestParseKeys(t *testing.T) {
 	}
 	if keys, quit := parseKeys([]byte("a\x1db")); !quit || len(keys) != 1 {
 		t.Errorf("Ctrl-] should quit after the keys before it: %v %v", keys, quit)
+	}
+}
+
+func TestAgentsCommand(t *testing.T) {
+	m := agents.NewManager(&agents.Demo{Start: 10 * time.Millisecond, Every: time.Hour, Tick: 50 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.Run(ctx)
+	addr, keyFile := startHub(t, func(c *server.Config) { c.Agents = m })
+	time.Sleep(100 * time.Millisecond) // let the demo raise its approvals
+	out, err := deckcli(t, "-addr", addr, "-key", keyFile, "agents", "-once")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "agent  4 scraper        FAIL") {
+		t.Errorf("no agent list:\n%s", out)
+	}
+	out, err = deckcli(t, "-addr", addr, "-key", keyFile, "agents", "-deny", "2", "-note", "not now")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "approval #2 denied") {
+		t.Errorf("no confirmation:\n%s", out)
 	}
 }

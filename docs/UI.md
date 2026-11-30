@@ -56,9 +56,14 @@ glyph art there.
 
 ## Tabs (L/R to switch)
 
-1. **AGENTS (home).** Left: list (name ≤14, state, summary ≤40). Right: details for the selected agent
-   (host, uptime, task, 3 most recent events). Rows needing approval use warn_bg. Footer badge "N NEEDS YOU ·
-   SELECT" jumps to the oldest pending approval.
+1. **AGENTS (home).** Rows 3–19: the list, one agent per row (marker, state glyph, name ≤14, state
+   word, summary cut to 36), scrolling past 17 agents; rows needing approval use warn_bg. Rows 21–28:
+   the selected agent (state, full summary, its waiting approvals with their age). Host, uptime and
+   recent events are behind △ (DETAIL_REQ), not on this screen: 60 columns cannot hold a list and a
+   right-hand panel. Row 32: the latest notice. Footer badge "N NEEDS YOU · SELECT" jumps to the
+   oldest pending approval.
+
+   ![AGENTS tab](img/psp-agents.png)
 2. **TERM.** Shell on the hub. Rows 1–26 are the hub's 60×26 terminal grid; rows 27–32 are local:
    a label row, the line editor row with local echo ("LINE MODE · LOCAL ECHO"), and the 4-row
    keyboard. The status bar shows `Δ cells`, `KB/s` and `RTT` (keep these; they're the honesty meter).
@@ -71,7 +76,11 @@ A centered box with a warn border and a header "! APPROVAL NEEDED · <agent> · 
 up to 4 KV lines (CHANGES / WHY / ROLLBACK), and three actions:
 **✕ APPROVE · ○ DENY · △ VIEW (detail)**. □ = reply to agent with a note. START = snooze 10 min.
 If `prod=1`, the footer shows "HOLD ✕ 1s TO CONFIRM PROD" and approve requires a 1 s hold with a
-progress fill.
+progress fill; releasing early sends nothing. □ opens the keyboard for a note (START: done, ○:
+cancel); the note goes with the next decision. SELECT shows the next waiting approval. The box
+spans columns 1–58 so a 44-character value fits beside its key.
+
+![Approval dialog, mid-hold](img/psp-approval.png)
 
 ## Controls
 
@@ -83,6 +92,7 @@ progress fill.
 | △ | details | macros menu | view detail |
 | □ | command prompt | backspace | reply with note |
 | L / R | prev/next tab | history / tab-complete | — |
+| ○ (keyboard hidden) | — | back to AGENTS | — |
 | SELECT | jump to approval | toggle raw mode | — |
 | START | menu | send line (ENTER) | snooze |
 
