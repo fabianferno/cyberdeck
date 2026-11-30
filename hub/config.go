@@ -45,12 +45,14 @@ type fileConfig struct {
 	TermFPS          int      `toml:"term_fps"`
 	SessionTTL       duration `toml:"session_ttl"`
 	AuditLog         string   `toml:"audit_log"`
+	DemoAgents       bool     `toml:"demo_agents"`
 }
 
 type config struct {
-	Listen   string
-	AuditLog string // path, resolved
-	Server   server.Config
+	Listen     string
+	AuditLog   string // path, resolved
+	DemoAgents bool
+	Server     server.Config
 }
 
 // loadConfig reads hub.toml. psk_file is resolved relative to the config file.
@@ -82,7 +84,7 @@ func loadConfig(path string) (config, error) {
 	if fc.AuditLog == "" {
 		fc.AuditLog = "audit.log"
 	}
-	return config{Listen: fc.Listen, AuditLog: rel(fc.AuditLog), Server: server.Config{
+	return config{Listen: fc.Listen, AuditLog: rel(fc.AuditLog), DemoAgents: fc.DemoAgents, Server: server.Config{
 		PSK:              psk,
 		HandshakeTimeout: time.Duration(fc.HandshakeTimeout),
 		IdleTimeout:      time.Duration(fc.IdleTimeout),

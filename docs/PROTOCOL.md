@@ -90,7 +90,8 @@ frame whose plaintext ends in the middle of a message is a protocol error.
 | 0x42 | APPROVAL_REQ | S→C | id u16, agent u8, prod u8, title, n_kv u8, {k, v}×n (strings: len u8 + bytes) |
 | 0x43 | APPROVAL_RESP | C→S | id u16, decision u8 (1=approve, 0=deny, 2=snooze), note (len u8 + bytes) |
 | 0x44 | AGENT_CMD | C→S | agent u8, cmd (len u8 + bytes) |
-| 0x45 | DETAIL_REQ | C→S | what u8, id u16 → hub replies with a TERM-like scroll view on a channel |
+| 0x45 | DETAIL_REQ | C→S | what u8 (1 agent, 2 approval), id u16 → hub replies with a SCREEN_FULL on the same channel (see "AGENTS channel") |
+| 0x46 | APPROVAL_DONE | S→C | id u16, outcome u8 (0 denied, 1 approved, 2 snoozed, 3 expired, 4 withdrawn) |
 | 0x50 | NOTIFY | S→C | level u8 (info/warn/err), text (len u8 + bytes, ≤60) |
 | 0x60 | BENCH_REQ | C→S | bytes u32, chunk u16 |
 | 0x61 | BENCH_DATA | S→C | raw bytes |
@@ -143,6 +144,33 @@ so the PSP can use fixed buffers:
 | APPROVAL_REQ detail lines; key / value | 4; 12 / 44 |
 
 A payload with missing or trailing bytes, or an unknown type, is a protocol error.
+
+### AGENTS channel
+
+`OPEN(kind=AGENTS)` (one per connection; error NOTIFY if the hub has no agents configured). The hub
+then keeps the PSP's view equal to its **latest state**, never replaying a backlog: at most one frame
+every 250 ms, with changes in between merged.
+
+- First frame: `AGENT_LIST` (every agent; IDs 1–32 are stable for the hub's lifetime), then an
+  `APPROVAL_REQ` for each pending approval, oldest first.
+- Then only changes: `AGENT_UPDATE` for an agent whose state or text changed, `APPROVAL_REQ` for a
+  new approval, `APPROVAL_DONE` when one leaves the queue (whoever decided it, or because it
+  expired, was snoozed or was withdrawn by its agent). An agent entering FAIL or DONE, and a new
+  approval, also get a short `NOTIFY` (warn/info).
+- `APPROVAL_RESP`: decision 1 approve, 0 deny, 2 snooze (hidden for 10 min, then sent again as a
+  new `APPROVAL_REQ` with the same id). The PSP enforces the 1 s hold for `prod=1`; the hub trusts
+  it. A decision on an unknown id gets an error NOTIFY. A failed delivery to the agent keeps the
+  approval pending.
+- `AGENT_CMD`: free text to the agent ("restart", "pause", …); answered with an info NOTIFY, or an
+  error one.
+- `DETAIL_REQ` is answered with a `SCREEN_FULL` (seq 0, not ACKed) on the agents channel: the text
+  word-wrapped to 60 columns, at most 30 rows, first row bold accent. The PSP shows it until the
+  user goes back; it is not part of any TERM frame sequence.
+- Every APPROVAL_RESP and AGENT_CMD is written to the audit log before it is acted on (refused if
+  the log cannot be written).
+
+The hub converts names, summaries, titles and KV text to font-atlas bytes and cuts them to the
+limits below, ending in `…` when cut.
 
 ### Sessions (shells survive a dropped link)
 

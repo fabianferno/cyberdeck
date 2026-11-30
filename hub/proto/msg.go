@@ -26,6 +26,7 @@ const (
 	TypeApprovalResp = 0x43
 	TypeAgentCmd     = 0x44
 	TypeDetailReq    = 0x45
+	TypeApprovalDone = 0x46
 	TypeNotify       = 0x50
 	TypeBenchReq     = 0x60
 	TypeBenchData    = 0x61
@@ -55,6 +56,21 @@ const (
 	DecisionDeny    = 0
 	DecisionApprove = 1
 	DecisionSnooze  = 2
+)
+
+// APPROVAL_DONE outcomes.
+const (
+	OutcomeDenied    = 0
+	OutcomeApproved  = 1
+	OutcomeSnoozed   = 2
+	OutcomeExpired   = 3
+	OutcomeWithdrawn = 4 // the agent no longer needs it
+)
+
+// DETAIL_REQ subjects.
+const (
+	DetailAgent    = 1
+	DetailApproval = 2
 )
 
 // NOTIFY levels.
@@ -265,6 +281,12 @@ type DetailReq struct {
 	What uint8
 	ID   uint16
 }
+
+// ApprovalDone removes an approval from the PSP's queue.
+type ApprovalDone struct {
+	ID      uint16
+	Outcome uint8
+}
 type Notify struct {
 	Level uint8
 	Text  string
@@ -294,6 +316,7 @@ func (ApprovalReq) Type() uint8  { return TypeApprovalReq }
 func (ApprovalResp) Type() uint8 { return TypeApprovalResp }
 func (AgentCmd) Type() uint8     { return TypeAgentCmd }
 func (DetailReq) Type() uint8    { return TypeDetailReq }
+func (ApprovalDone) Type() uint8 { return TypeApprovalDone }
 func (Notify) Type() uint8       { return TypeNotify }
 func (BenchReq) Type() uint8     { return TypeBenchReq }
 func (BenchData) Type() uint8    { return TypeBenchData }
@@ -390,6 +413,13 @@ func (m DetailReq) AppendPayload(dst []byte) ([]byte, error) {
 	return binary.LittleEndian.AppendUint16(append(dst, m.What), m.ID), nil
 }
 
+func (m ApprovalDone) AppendPayload(dst []byte) ([]byte, error) {
+	if m.Outcome > OutcomeWithdrawn {
+		return dst, fmt.Errorf("proto: approval outcome %d", m.Outcome)
+	}
+	return append(binary.LittleEndian.AppendUint16(dst, m.ID), m.Outcome), nil
+}
+
 func (m Notify) AppendPayload(dst []byte) ([]byte, error) {
 	return appendStr(append(dst, m.Level), m.Text, MaxNotify, "notification")
 }
@@ -474,6 +504,12 @@ func Decode(typ uint8, payload []byte) (Payload, error) {
 		p = AgentCmd{Agent: r.u8(), Cmd: r.str(MaxCmd)}
 	case TypeDetailReq:
 		p = DetailReq{What: r.u8(), ID: r.u16()}
+	case TypeApprovalDone:
+		m := ApprovalDone{ID: r.u16(), Outcome: r.u8()}
+		if m.Outcome > OutcomeWithdrawn {
+			r.bad = true
+		}
+		p = m
 	case TypeNotify:
 		p = Notify{Level: r.u8(), Text: r.str(MaxNotify)}
 	case TypeBenchReq:

@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/fabianferno/cyberdeck/hub/agents"
 	"github.com/fabianferno/cyberdeck/hub/audit"
 	"github.com/fabianferno/cyberdeck/hub/server"
 )
@@ -56,6 +57,15 @@ func run(args []string) error {
 	}
 	defer auditLog.Close()
 	cfg.Server.Audit = auditLog
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if cfg.DemoAgents {
+		m := agents.NewManager(&agents.Demo{})
+		m.Logger = log
+		go m.Run(ctx)
+		cfg.Server.Agents = m
+		log.Info("AGENTS tab: demo adapter (fake agents; set demo_agents = false for real use)")
+	}
 	srv, err := server.New(cfg.Server)
 	if err != nil {
 		return err
@@ -64,8 +74,6 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	log.Info("hub listening", "addr", ln.Addr().String(), "audit_log", cfg.AuditLog)
 	return srv.Serve(ctx, ln)
 }

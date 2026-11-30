@@ -43,6 +43,7 @@ var msgCases = []struct {
 		"0201" + "01" + "01" + "03476f3f" + "01" + "03574859" + "0178"},
 	{"APPROVAL_RESP", 0x43, ApprovalResp{ID: 0x0102, Decision: DecisionApprove, Note: "ok"}, "0201" + "01" + "026f6b"},
 	{"AGENT_CMD", 0x44, AgentCmd{Agent: 1, Cmd: "restart"}, "01" + "0772657374617274"},
+	{"APPROVAL_DONE", 0x46, ApprovalDone{ID: 0x0102, Outcome: OutcomeExpired}, "0201" + "03"},
 	{"DETAIL_REQ", 0x45, DetailReq{What: 1, ID: 0x0102}, "01" + "0201"},
 	{"NOTIFY", 0x50, Notify{Level: LevelWarn, Text: "hi"}, "01" + "026869"},
 	{"BENCH_REQ", 0x60, BenchReq{Bytes: 65536, Chunk: 1024}, "00000100" + "0004"},

@@ -318,36 +318,42 @@ static const uint8_t MSG16_PACKED[13] = {
     0x44, 0x00, 0x09, 0x00, 0x01, 0x07, 0x72, 0x65, 0x73, 0x74, 0x61, 0x72, 0x74,
 };
 static const uint8_t MSG17_PAYLOAD[3] = {
-    0x01, 0x02, 0x01,
+    0x02, 0x01, 0x03,
 };
 static const uint8_t MSG17_PACKED[7] = {
-    0x45, 0x01, 0x03, 0x00, 0x01, 0x02, 0x01,
+    0x46, 0x01, 0x03, 0x00, 0x02, 0x01, 0x03,
 };
-static const uint8_t MSG18_PAYLOAD[4] = {
+static const uint8_t MSG18_PAYLOAD[3] = {
+    0x01, 0x02, 0x01,
+};
+static const uint8_t MSG18_PACKED[7] = {
+    0x45, 0x02, 0x03, 0x00, 0x01, 0x02, 0x01,
+};
+static const uint8_t MSG19_PAYLOAD[4] = {
     0x01, 0x02, 0x68, 0x69,
 };
-static const uint8_t MSG18_PACKED[8] = {
-    0x50, 0x02, 0x04, 0x00, 0x01, 0x02, 0x68, 0x69,
+static const uint8_t MSG19_PACKED[8] = {
+    0x50, 0x03, 0x04, 0x00, 0x01, 0x02, 0x68, 0x69,
 };
-static const uint8_t MSG19_PAYLOAD[6] = {
+static const uint8_t MSG20_PAYLOAD[6] = {
     0x00, 0x00, 0x01, 0x00, 0x00, 0x04,
 };
-static const uint8_t MSG19_PACKED[10] = {
-    0x60, 0x03, 0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04,
+static const uint8_t MSG20_PACKED[10] = {
+    0x60, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04,
 };
-static const uint8_t MSG20_PAYLOAD[2] = {
+static const uint8_t MSG21_PAYLOAD[2] = {
     0xaa, 0xbb,
 };
-static const uint8_t MSG20_PACKED[6] = {
-    0x61, 0x00, 0x02, 0x00, 0xaa, 0xbb,
+static const uint8_t MSG21_PACKED[6] = {
+    0x61, 0x01, 0x02, 0x00, 0xaa, 0xbb,
 };
-static const uint8_t MSG21_PAYLOAD[1] = { 0 /* empty */
+static const uint8_t MSG22_PAYLOAD[1] = { 0 /* empty */
 };
-static const uint8_t MSG21_PACKED[4] = {
-    0x62, 0x01, 0x00, 0x00,
+static const uint8_t MSG22_PACKED[4] = {
+    0x62, 0x02, 0x00, 0x00,
 };
 
-static const struct msg_vec MSG_VECS[22] = {
+static const struct msg_vec MSG_VECS[23] = {
     {"PING", 0x01, 0, MSG0_PAYLOAD, 4, MSG0_PACKED, 8},
     {"PONG", 0x02, 1, MSG1_PAYLOAD, 4, MSG1_PACKED, 8},
     {"ACK", 0x03, 2, MSG2_PAYLOAD, 2, MSG2_PACKED, 6},
@@ -365,11 +371,12 @@ static const struct msg_vec MSG_VECS[22] = {
     {"APPROVAL_REQ", 0x42, 2, MSG14_PAYLOAD, 15, MSG14_PACKED, 19},
     {"APPROVAL_RESP", 0x43, 3, MSG15_PAYLOAD, 6, MSG15_PACKED, 10},
     {"AGENT_CMD", 0x44, 0, MSG16_PAYLOAD, 9, MSG16_PACKED, 13},
-    {"DETAIL_REQ", 0x45, 1, MSG17_PAYLOAD, 3, MSG17_PACKED, 7},
-    {"NOTIFY", 0x50, 2, MSG18_PAYLOAD, 4, MSG18_PACKED, 8},
-    {"BENCH_REQ", 0x60, 3, MSG19_PAYLOAD, 6, MSG19_PACKED, 10},
-    {"BENCH_DATA", 0x61, 0, MSG20_PAYLOAD, 2, MSG20_PACKED, 6},
-    {"BENCH_DONE", 0x62, 1, MSG21_PAYLOAD, 0, MSG21_PACKED, 4},
+    {"APPROVAL_DONE", 0x46, 1, MSG17_PAYLOAD, 3, MSG17_PACKED, 7},
+    {"DETAIL_REQ", 0x45, 2, MSG18_PAYLOAD, 3, MSG18_PACKED, 7},
+    {"NOTIFY", 0x50, 3, MSG19_PAYLOAD, 4, MSG19_PACKED, 8},
+    {"BENCH_REQ", 0x60, 0, MSG20_PAYLOAD, 6, MSG20_PACKED, 10},
+    {"BENCH_DATA", 0x61, 1, MSG21_PAYLOAD, 2, MSG21_PACKED, 6},
+    {"BENCH_DONE", 0x62, 2, MSG22_PAYLOAD, 0, MSG22_PACKED, 4},
 };
 
 struct diff_vec {

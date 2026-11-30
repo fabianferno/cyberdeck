@@ -119,38 +119,45 @@
     "packed": "44000900010772657374617274"
   },
   {
+    "name": "APPROVAL_DONE",
+    "type": 70,
+    "chan": 1,
+    "payload": "020103",
+    "packed": "46010300020103"
+  },
+  {
     "name": "DETAIL_REQ",
     "type": 69,
-    "chan": 1,
+    "chan": 2,
     "payload": "010201",
-    "packed": "45010300010201"
+    "packed": "45020300010201"
   },
   {
     "name": "NOTIFY",
     "type": 80,
-    "chan": 2,
+    "chan": 3,
     "payload": "01026869",
-    "packed": "5002040001026869"
+    "packed": "5003040001026869"
   },
   {
     "name": "BENCH_REQ",
     "type": 96,
-    "chan": 3,
+    "chan": 0,
     "payload": "000001000004",
-    "packed": "60030600000001000004"
+    "packed": "60000600000001000004"
   },
   {
     "name": "BENCH_DATA",
     "type": 97,
-    "chan": 0,
+    "chan": 1,
     "payload": "aabb",
-    "packed": "61000200aabb"
+    "packed": "61010200aabb"
   },
   {
     "name": "BENCH_DONE",
     "type": 98,
-    "chan": 1,
+    "chan": 2,
     "payload": "",
-    "packed": "62010000"
+    "packed": "62020000"
   }
 ]

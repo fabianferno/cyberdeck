@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fabianferno/cyberdeck/hub/agents"
 	"github.com/fabianferno/cyberdeck/hub/audit"
 	"github.com/fabianferno/cyberdeck/hub/proto"
 )
@@ -44,7 +45,9 @@ type Config struct {
 	// Wi-Fi can RESUME into it (30 min, PROTOCOL.md §5).
 	SessionTTL time.Duration
 
-	Audit *audit.Log // every shell action is recorded here; nil disables (tests only)
+	Audit *audit.Log // every shell and agent action is recorded here; nil disables (tests only)
+
+	Agents *agents.Manager // AGENTS channel; nil: not offered
 
 	Logger *slog.Logger
 }
@@ -206,6 +209,10 @@ type session struct {
 	channels map[uint8]uint8 // bench channels: chan -> kind
 	benching map[uint8]bool
 	shell    *shellSession
+
+	agentsOpen   bool
+	agentsChan   uint8
+	agentsCancel context.CancelFunc
 }
 
 // send writes the given messages as one frame.
@@ -275,6 +282,21 @@ func (s *session) dispatch(ctx context.Context, ch uint8, p proto.Payload) error
 			default: // only one frame is ever in flight, so this cannot fill up
 			}
 		}
+	case proto.ApprovalResp:
+		if !s.agentsOn(ch) {
+			return s.fail(ch, "agents: channel not open")
+		}
+		return s.approvalResp(ctx, ch, m)
+	case proto.AgentCmd:
+		if !s.agentsOn(ch) {
+			return s.fail(ch, "agents: channel not open")
+		}
+		return s.agentCmd(ctx, ch, m)
+	case proto.DetailReq:
+		if !s.agentsOn(ch) {
+			return s.fail(ch, "agents: channel not open")
+		}
+		return s.detail(ctx, ch, m)
 	case proto.InputLine:
 		t := s.term(ch)
 		if t == nil {
@@ -352,6 +374,8 @@ func (s *session) open(ctx context.Context, ch uint8, kind uint8) error {
 			}
 		}
 		return ss.openTerm(s, ch)
+	case proto.KindAgents:
+		return s.openAgents(ctx, ch)
 	default:
 		return s.fail(ch, "channel kind not supported yet")
 	}
@@ -368,6 +392,7 @@ func (s *session) term(ch uint8) *termChan {
 }
 
 func (s *session) closeChan(ch uint8) {
+	s.closeAgents(ch)
 	s.mu.Lock()
 	delete(s.channels, ch)
 	ss := s.shell
