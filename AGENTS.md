@@ -51,8 +51,9 @@ update it before you stop.
    SCREEN_FULL / SCREEN_DIFF apply. Status bar and hint bar.
 6. **M6 – Shell channel.** Hub: PTY + VT emulator → cell grid → diff encoder at the agreed frame rate.
    PSP: line editor with local echo, d-pad keyboard, raw mode toggle (SELECT).
-7. **M7 – Agents.** Hub adapter interface + first adapter (QM on Fly.io; ask the user how it is
-   controlled). Agents tab, approval prompts, notifications.
+7. **M7 – Agents.** Hub adapter interface, a demo adapter, Agents tab, approval prompts,
+   notifications. The user runs no real agents yet: do not build or ask about a real adapter until
+   they name one.
 8. **M8 – Resilience/polish.** Session resume after a Wi-Fi drop, macros (△), command history (L/R),
    snooze.
 

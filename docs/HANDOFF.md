@@ -15,7 +15,7 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 | M4 Monocypher on PSP | **Host side done.** `proto.c` does the handshake + AEAD; the self-test passes every vector on the host and the C client runs the bench against the real hub. Not yet run on the PSP or in PPSSPP. |
 | M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
 | M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
-| M7 agents | **Done except a real adapter.** Adapter interface + manager + **demo adapter** on the hub (`demo_agents = true`); AGENTS channel; PSP AGENTS tab with the approval dialog (hold ✕ 1 s for prod, note, deny, snooze, view), detail view and commands; `deckcli agents`. The C tab is driven against the hub in `make test`. The first real adapter (QM on Fly.io) waits for the user to say how QM is controlled. |
+| M7 agents | **Done except a real adapter.** Adapter interface + manager + **demo adapter** on the hub (`demo_agents = true`); AGENTS channel; PSP AGENTS tab with the approval dialog (hold ✕ 1 s for prod, note, deny, snooze, view), detail view and commands; `deckcli agents`. The C tab is driven against the hub in `make test`. There is no real adapter: the user runs no agents yet (asked 2026-11-30). "QM on Fly.io" in the original spec was not one of theirs and has been removed. |
 | M8 resilience | **Session resume done** (hub keeps the shell for `session_ttl`, PSP reconnects with backoff and RESUMEs; tested with the C client dropping its socket mid-session). Macros (△), snooze: not started. |
 
 `make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
@@ -135,9 +135,8 @@ New this session:
 
 ## Still open (ask the user)
 
-- **How QM on Fly.io is controlled** (HTTP API? CLI? webhook? Slack?), and what an approval looks
-  like there. That is the only missing piece of M7: a real adapter implements `agents.Adapter`
-  (hub/agents/agents.go) like `demo.go` does, and gets a hub.toml section.
+- Nothing for M7 until the user has a real agent. When they do: a real adapter implements
+  `agents.Adapter` (hub/agents/agents.go) like `demo.go` does, and gets a hub.toml section.
 - EC2 region, OS and port. Do not deploy or touch security groups without asking.
 - Confirm Grok Build picks up the instructions (open the repo in `grok` and ask what the hard
   constraints are). If not, a `GROK.md` copy or symlink of AGENTS.md is the fallback.

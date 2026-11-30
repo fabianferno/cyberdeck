@@ -25,6 +25,6 @@ psk_file = "deck.key"
 # Every shell action is appended here (JSON lines, mode 0600). Relative to this file.
 # audit_log = "audit.log"
 
-# AGENTS tab. Until a real adapter exists (M7: QM on Fly.io), the demo adapter
+# AGENTS tab. Until a real adapter exists, the demo adapter
 # shows five fake agents and raises approvals, to try the PSP's AGENTS tab.
 demo_agents = true
