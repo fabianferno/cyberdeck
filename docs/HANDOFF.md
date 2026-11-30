@@ -1,68 +1,110 @@
-# Handoff — state as of 2026-11-30
+# Handoff — state as of 2026-11-30 (second session)
 
 Checkpoint for whoever picks this up next (human or Claude). Read `CLAUDE.md` first; this file only
 covers what is not obvious from the code and the other docs.
 
 ## Where things are
 
-Branch `m1-protocol` (pushed; `main` still has only the initial commit, no PR opened yet).
+Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same commit). No PR.
 
 | Milestone | State |
 |---|---|
-| M1 protocol + crypto in Go | Done. `hub/proto`, `test-vectors/`, Monocypher cross-check on host. |
-| M2 hub skeleton + deckcli | Done. Handshake, PING, bench channel, per-IP handshake limiter. |
-| M3 PSP net bench | **Code done, not yet run on the PSP.** No numbers exist yet. |
-| M4–M8 | Not started. |
+| M1 protocol + crypto in Go | Done. |
+| M2 hub skeleton + deckcli | Done. |
+| M3 PSP net bench | **Code done, not yet run on the PSP.** No numbers yet. |
+| M4 Monocypher on PSP | **Host side done.** `proto.c` does the handshake + AEAD; the self-test passes every vector on the host and the C client runs the bench against the real hub. Not yet run on the PSP or in PPSSPP. |
+| M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
+| M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
+| M7 agents, M8 resilience | Not started. |
 
-`make test` runs everything that can run without a PSP (Go tests, plus host builds of the PSP's
-portable C). `make psp` builds `psp/EBOOT.PBP` and needs Docker (`pspdev/pspdev`, linux/amd64).
+`make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
+`pspdev/pspdev`); it builds cleanly as of this commit, with `-Wall -Wextra -Werror`.
 
-## The blocker: M3 needs the physical PSP
+## Next step: one session on the PSP
 
-`CLAUDE.md` says to stop after M3 and report RTT and KB/s, because they set the frame rate and chunk
-sizes. That step needs the PSP-3000 on the same LAN as a machine running `tools/benchhub`, so it can
-only happen on the user's Mac. Procedure: `docs/PSP_SETUP.md`, section "M3".
+`docs/PSP_SETUP.md` → "Test session" is the whole procedure (hub + benchhub on the Mac, copy
+`EBOOT.PBP` + `deck.key` + `deck.cfg`, then self-test → □ plaintext bench → △ encrypted bench → ✕
+TERM). Bring back: the self-test line and crypto timings, both `bench.txt` blocks, and how TERM
+feels (RTT/K/s in the status bar while output scrolls).
 
-Untested until then: everything in `psp/src/main.c` (Wi-Fi bring-up via `sceNetApctlConnect`, the
-debug-screen UI, writing `bench.txt`). The rest of the PSP C is exercised on the host.
+Then, in order:
 
-Work that does not depend on the numbers and can proceed without the device:
+1. Set `term_fps` (hub.toml) and, if needed, the bench chunk sizes from the numbers. CLAUDE.md says
+   to stop and report after M3: the numbers are what the frame rate depends on.
+2. If the self-test fails on device: the vectors and the Monocypher build are the suspects, not
+   the protocol (it passes byte-for-byte on x86-64 with gcc and clang).
+3. If TERM drawing is slow: `render.c` writes uncached VRAM a pixel at a time; switch the
+   framebuffer to cached memory + `sceKernelDcacheWritebackAll`, or to sceGu with a font texture
+   (UI.md suggests sceGu).
 
-- M4, host side: handshake + AEAD in `psp/src/proto.c` using Monocypher, tested on the host against
-  `test-vectors/vectors.h` and against a real hub (same pattern as `tools/benchhub`'s test, which
-  compiles the C client with `cc`). `proto.c` is plaintext framing only today.
-- M5, logic: SCREEN_FULL / SCREEN_DIFF apply in C against `test-vectors/diffs.json` (convert to a C
-  header in `vectors_test.go`; the PSP must not parse JSON), font atlas, palette.
-- M6, hub side: PTY + VT emulator → cell grid → `proto.AppendDiffRuns`, rendered by `deckcli`.
-  The frame rate must stay a config value until the M3 numbers exist.
+Things on the PSP that only hardware can confirm: Wi-Fi bring-up, `select()`-based timeouts (pspdev's
+libcglue maps `select` to `sceNetInetSelect`), drawing to VRAM at `sceGeEdramGetAddr() | 0x40000000`
+after `pspDebugScreenInit`, `sceRtcGetCurrentClockLocalTime` (new `-lpsprtc` link, passes
+fixup-imports), d-pad auto-repeat timings (400 ms, then 70 ms).
 
 ## Decisions made beyond the original spec
 
-All are written into `docs/PROTOCOL.md`; listed here so they are not mistaken for givens.
+All are in `docs/PROTOCOL.md` / `docs/UI.md`; listed here so they are not mistaken for givens.
+
+From the first session:
 
 - Several messages are packed into one encrypted frame: `type u8 | chan u8 | plen u16 | payload`.
 - RESUME is an encrypted message (type 0x04, first frame), not plaintext inside CONFIRM.
-- OPEN carries only the kind (1 TERM, 2 AGENTS, 3 CHAT, 4 LOGS, 5 BENCH); the channel is in the header.
+- OPEN carries only the kind; the channel is in the header.
 - Diff runs: `row | col | n | cells`, RLE as `n|0x80` + one cell, terminator `0xFF`, never cross a row.
 - Attr byte: fg bits 0–3, bg bits 4–6, bold bit 7, so only palette 0–7 can be a background.
-- Both sides reject an all-zero X25519 result. Go's library does it; the C side must check by hand.
-- Size limits, enforced on encode and decode. The KV limits (key 12, value 44, 4 lines) and the
-  32-agent cap were invented here, not taken from the spec — revisit when the Agents tab is built.
-- The real hub has no plaintext mode at all. `tools/benchhub` is a separate dev-only binary that
-  serves bench data only, so M3's "crypto disabled" never touches the hub.
+- Both sides reject an all-zero X25519 result.
+- KV limits (key 12, value 44, 4 lines) and the 32-agent cap were invented; revisit for M7.
+- The real hub has no plaintext mode. `tools/benchhub` is a separate dev-only binary.
+
+New this session:
+
+- **ACK = "the seq I now hold".** A PSP that drops a diff (wrong base) ACKs its old seq; the hub sees
+  a seq it did not just send and sends SCREEN_FULL. Seq 0 is never a frame. No new message type.
+- **INPUT_KEY codes** defined (printable ASCII as itself; TAB/ENTER/ESC/BKSP as their ASCII; arrows
+  etc. 0x80–0x89; mods CTRL/ALT/SHIFT bits). INPUT_LINE is written followed by CR.
+- **TERM grid is 60×26** (`term_rows`), rows 27–32 local (label, line editor, keyboard). One shell
+  per connection; the shell dies with the connection until RESUME exists (M8).
+- **Glyph table extended** beyond UI.md with ├┤┬┴┼░▒▓·… (0x9A–0xA3) for terminal output; heavy and
+  double box characters map onto the light ones. Font and hub table are generated together by
+  `tools/font/mkfont.py`.
+- **Keyboard layers**: abc → ABC → 123 → #+= (UI.md only had "123"). Uppercase needed a layer.
+- **Line-mode TAB / R**: sends the typed text as INPUT_KEYs, then TAB, and clears the local line, so
+  the shell's completion works without a new message type.
+- **PSP menu**: ✕ TERM, △ encrypted bench, □ plaintext bench, SELECT self-test. `deck.cfg`: `port`
+  is the hub (default 7878), `bench_port` the benchhub. The user's old M3 `deck.cfg` (port=7879)
+  must be updated — PSP_SETUP says so.
+- **Audit log** (`audit_log`, default `audit.log` next to hub.toml, JSON lines, 0600). Every TERM
+  open/close/line/key is recorded *before* it is acted on; if the write fails the input is refused.
+  Raw keys are logged one per line (verbose but complete).
+- **VT library: `hinshun/vt10x`** (pinned pseudo-version, zero dependencies; alt screen, app cursor
+  mode, DEC line drawing). `charmbracelet/x/vt` was the alternative: more active, but 15 transitive
+  modules and only a v0.1.0 tag. vt10x's mode bits are unexported; `TestGlyphModeBits` guards the
+  values copied into `hub/term/cells.go`.
+- **PSP randomness**: no user-mode CSPRNG, so `rng.c` pools BLAKE2b over timer jitter, MAC, clock,
+  a `deck.seed` file, Wi-Fi/button/network timing. Session keys stay fresh even if this pool were
+  weak (the hub's ephemeral key and nonce are random); what the pool protects is forward secrecy.
+- **Client timeouts**: 5 s for WELCOME, 15 s idle on reads; PING after 5 s without sending.
 
 ## Environment notes
 
 - PSP: PSP-3000, firmware 6.61, ARK-4 as a *live* CFW — run ARK Loader again after every full power-off.
-- Go 1.25. `golang.org/x/crypto` is pinned to v0.48.0 because newer releases need Go 1.26.
+- Go 1.25. `golang.org/x/crypto` pinned to v0.48.0 and `golang.org/x/term` to v0.40.0: newer
+  releases need Go 1.26.
 - The user's Mac has `GOSUMDB=off` globally; use `GOSUMDB=sum.golang.org` when changing dependencies.
-- PSP link step: keep `LIBS = -lpsppower -lpspwlan` only. Listing libraries that `build.mak` already
-  adds causes "could not fixup imports, stubs out of order".
+- PSP link step: `LIBS = -lpsppower -lpspwlan -lpsprtc`. Don't list libraries that `build.mak`
+  already adds ("could not fixup imports, stubs out of order").
 - `deck.cfg` comments must be on their own line. `deck.key` is 32 raw bytes, same file on both ends,
   git-ignored (`hub genkey` creates it).
-- PPSSPP is not installed on the Mac, so the emulator step of the dev loop has not been tried.
+- PPSSPP is not installed on the Mac. A headless PPSSPP build in the cloud session was not allowed,
+  so the EBOOT has only been compiled, never executed.
+- `make test` needs bash for the TAB-completion test (skipped if missing) and writes
+  `build/term.ppm` / `build/preview.ppm` (screens rendered by the PSP code on the host).
+- In a Linux container, Docker may need `dockerd` started by hand before `make psp`.
 
 ## Still open (ask the user)
 
 - Which agents come first and how each is controlled (needed for M7; first adapter is QM on Fly.io).
 - EC2 region, OS and port. Do not deploy or touch security groups without asking.
+- Whether the shell should survive a dropped link (M8: RESUME + session table) — currently it is
+  hung up when the connection closes.
