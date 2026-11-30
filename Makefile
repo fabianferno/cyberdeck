@@ -1,8 +1,12 @@
-.PHONY: test test-go test-c vectors
+.PHONY: test test-go test-c vectors doctor
 
 BUILD := build
 
 test: test-go test-c
+
+# Checks the toolchain for make test / make psp.
+doctor:
+	@scripts/doctor.sh
 
 test-go:
 	go vet ./...

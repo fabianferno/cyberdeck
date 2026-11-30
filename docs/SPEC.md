@@ -82,4 +82,4 @@ type Adapter interface {
 
 ## Milestones
 
-See CLAUDE.md "Build order".
+See AGENTS.md "Build order".

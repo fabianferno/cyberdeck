@@ -13,7 +13,7 @@ tiny custom encrypted protocol designed for the PSP's slow 802.11b Wi-Fi and 333
 
 | Path | What |
 |---|---|
-| `CLAUDE.md` | Instructions for Claude Code: constraints, build order, conventions. **Read first.** |
+| `AGENTS.md` | Instructions for coding agents (Claude Code, Antigravity, Grok Build): constraints, build order, build/test commands, conventions. **Read first.** `CLAUDE.md` just points to it. |
 | `docs/SPEC.md` | Architecture, design principles, milestones |
 | `docs/PROTOCOL.md` | Wire format, handshake/crypto, message types |
 | `docs/UI.md` | Screens, character grid, palette, controls |
@@ -28,6 +28,8 @@ tiny custom encrypted protocol designed for the PSP's slow 802.11b Wi-Fi and 333
 UI mockups: https://claude.ai/artifact/2D6xKTycJdPoV27aPiLZz4
 
 ## Tests
+
+`make doctor` checks the toolchain first and says how to fix anything missing.
 
 `make test` runs the Go tests (including the PSP's C clients built for the host and driven against
 the real hub) and the host builds of the PSP's portable C: the vector self-test, renderer, keyboard

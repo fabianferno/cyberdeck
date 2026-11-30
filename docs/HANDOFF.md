@@ -1,6 +1,6 @@
-# Handoff — state as of 2026-11-30 (second session)
+# Handoff — state as of 2026-11-30 (third session)
 
-Checkpoint for whoever picks this up next (human or Claude). Read `CLAUDE.md` first; this file only
+Checkpoint for whoever picks this up next (human or agent: Claude Code, Antigravity, Grok Build). Read `AGENTS.md` first; this file only
 covers what is not obvious from the code and the other docs.
 
 ## Where things are
@@ -15,7 +15,8 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 | M4 Monocypher on PSP | **Host side done.** `proto.c` does the handshake + AEAD; the self-test passes every vector on the host and the C client runs the bench against the real hub. Not yet run on the PSP or in PPSSPP. |
 | M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
 | M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
-| M7 agents, M8 resilience | Not started. |
+| M7 agents | Not started (needs answers from the user, below). |
+| M8 resilience | **Session resume done** (hub keeps the shell for `session_ttl`, PSP reconnects with backoff and RESUMEs; tested with the C client dropping its socket mid-session). Macros (△), snooze: not started. |
 
 `make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
 `pspdev/pspdev`); it builds cleanly as of this commit, with `-Wall -Wextra -Werror`.
@@ -29,18 +30,21 @@ feels (RTT/K/s in the status bar while output scrolls).
 
 Then, in order:
 
-1. Set `term_fps` (hub.toml) and, if needed, the bench chunk sizes from the numbers. CLAUDE.md says
+1. Set `term_fps` (hub.toml) and, if needed, the bench chunk sizes from the numbers. AGENTS.md says
    to stop and report after M3: the numbers are what the frame rate depends on.
 2. If the self-test fails on device: the vectors and the Monocypher build are the suspects, not
    the protocol (it passes byte-for-byte on x86-64 with gcc and clang).
-3. If TERM drawing is slow: `render.c` writes uncached VRAM a pixel at a time; switch the
-   framebuffer to cached memory + `sceKernelDcacheWritebackAll`, or to sceGu with a font texture
-   (UI.md suggests sceGu).
+3. If TERM drawing is slow: it already draws through cached VRAM with one
+   `sceKernelDcacheWritebackAll` per frame; next step would be sceGu with a font texture.
+4. Try a drop: run `top`, switch WLAN off for a few seconds, switch it back: the same shell should
+   come back ("link back: same shell").
 
 Things on the PSP that only hardware can confirm: Wi-Fi bring-up, `select()`-based timeouts (pspdev's
 libcglue maps `select` to `sceNetInetSelect`), drawing to VRAM at `sceGeEdramGetAddr() | 0x40000000`
 after `pspDebugScreenInit`, `sceRtcGetCurrentClockLocalTime` (new `-lpsprtc` link, passes
-fixup-imports), d-pad auto-repeat timings (400 ms, then 70 ms).
+fixup-imports), d-pad auto-repeat timings (400 ms, then 70 ms), non-blocking `connect()` with
+`fcntl(O_NONBLOCK)` (pspdev's libcglue maps it to a socket option), drawing via cached VRAM
+(`0x04000000`) shown through the uncached mapping, the auto-reconnect loop.
 
 ## Decisions made beyond the original spec
 
@@ -84,7 +88,19 @@ New this session:
 - **PSP randomness**: no user-mode CSPRNG, so `rng.c` pools BLAKE2b over timer jitter, MAC, clock,
   a `deck.seed` file, Wi-Fi/button/network timing. Session keys stay fresh even if this pool were
   weak (the hub's ephemeral key and nonce are random); what the pool protects is forward secrecy.
-- **Client timeouts**: 5 s for WELCOME, 15 s idle on reads; PING after 5 s without sending.
+- **Client timeouts**: 5 s for TCP connect and for WELCOME, 15 s idle on reads; PING after 5 s
+  without sending.
+- **Sessions** (third session): new message `SESSION` (0x05, S→C, id + resumed flag). The hub sends
+  it when the first TERM creates a session and in answer to RESUME; unknown/expired ids get a new
+  session and the PSP opens a fresh shell. A RESUME for a session still attached to another
+  connection takes it over and closes the old connection. Leaving TERM with ○ while the link is
+  *up* sends CLOSE (hangs the shell up); leaving while it is *down* keeps the shell for
+  `session_ttl`.
+- **Agent instructions** (third session): `AGENTS.md` is the single source (Antigravity reads it
+  directly). `CLAUDE.md` imports it with `@AGENTS.md` and also says in plain words to read it.
+  Grok Build's docs (docs.x.ai/build) did not document AGENTS.md or a GROK.md; they mention a
+  default-on scanner for `CLAUDE.md`, so Grok should reach AGENTS.md through that pointer. Not
+  verified with Grok itself.
 
 ## Environment notes
 
@@ -106,5 +122,5 @@ New this session:
 
 - Which agents come first and how each is controlled (needed for M7; first adapter is QM on Fly.io).
 - EC2 region, OS and port. Do not deploy or touch security groups without asking.
-- Whether the shell should survive a dropped link (M8: RESUME + session table) — currently it is
-  hung up when the connection closes.
+- Confirm Grok Build picks up the instructions (open the repo in `grok` and ask what the hard
+  constraints are). If not, a `GROK.md` copy or symlink of AGENTS.md is the fallback.
