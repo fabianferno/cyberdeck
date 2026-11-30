@@ -22,6 +22,9 @@ test-c:
 	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_render.c psp/src/render.c psp/src/ui.c psp/src/font.c \
 		psp/src/screen.c -o $(BUILD)/host_render
 	$(BUILD)/host_render
+	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_input.c psp/src/kbd.c psp/src/lineedit.c psp/src/ui.c \
+		psp/src/render.c psp/src/font.c psp/src/screen.c -o $(BUILD)/host_input
+	$(BUILD)/host_input
 	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_config.c psp/src/config.c -o $(BUILD)/host_config
 	$(BUILD)/host_config
 

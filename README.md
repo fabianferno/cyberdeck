@@ -18,17 +18,21 @@ tiny custom encrypted protocol designed for the PSP's slow 802.11b Wi-Fi and 333
 | `docs/PROTOCOL.md` | Wire format, handshake/crypto, message types |
 | `docs/UI.md` | Screens, character grid, palette, controls |
 | `docs/PSP_SETUP.md` | Getting the PSP to run homebrew, Wi-Fi notes, dev loop |
-| `hub/` | Go server on EC2. Done so far: `hub/proto` (handshake, framing, codecs) and `hub/server` (auth, PING, bench channel) |
-| `psp/` | PSP homebrew app in C (to be built) |
-| `tools/deckcli/` | Go test client that runs on a Mac and stands in for the PSP (`ping` and `bench` so far) |
+| `hub/` | Go server on EC2: `proto` (handshake, framing, codecs, glyph mapping), `server` (auth, PING, bench, TERM), `term` (PTY + VT emulator → cells, frame pacing), `audit` |
+| `psp/` | PSP homebrew app in C: Monocypher handshake/AEAD, self-test, cell renderer, TERM tab with d-pad keyboard, bench |
+| `tools/deckcli/` | Go client that stands in for the PSP on a Mac: `ping`, `bench`, `term` |
+| `tools/benchhub/` | Dev-only plaintext bench server for the M3 LAN test (never the real hub) |
+| `tools/font/` | Generates the PSP font atlas and the hub's matching glyph table |
 | `test-vectors/` | Crypto/protocol vectors shared by the Go and C sides (generated: `make vectors`) |
 
 UI mockups: https://claude.ai/artifact/2D6xKTycJdPoV27aPiLZz4
 
 ## Tests
 
-`make test` runs the Go tests and then builds the vendored Monocypher on the host and checks it
-against the Go-generated vectors (needs Go and a C compiler).
+`make test` runs the Go tests (including the PSP's C clients built for the host and driven against
+the real hub) and the host builds of the PSP's portable C: the vector self-test, renderer, keyboard
+and line editor, config parser. Needs Go, a C compiler and bash. `make psp` builds the EBOOT
+(Docker, `pspdev/pspdev`).
 
 ## Running locally
 
@@ -39,7 +43,11 @@ go run ./hub -config hub.toml
 
 go run ./tools/deckcli -key deck.key ping
 go run ./tools/deckcli -key deck.key bench -bytes 262144 -chunk 1024
+go run ./tools/deckcli -key deck.key term          # the shell, as the PSP sees it (Ctrl-] quits)
 ```
+
+The shell runs as the user the hub runs as. Every shell action is appended to `audit.log` (next to
+`hub.toml`, JSON lines). Testing on the PSP: `docs/PSP_SETUP.md`, "Test session".
 
 ## The key
 

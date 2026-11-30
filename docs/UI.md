@@ -87,4 +87,13 @@ progress fill.
 | START | menu | send line (ENTER) | snooze |
 
 Keyboard layout (10 columns): `qwertyuiop / asdfghjkl- / zxcvbnm|/. / TAB ESC ^C ↑ SPACE(3) 123 ENTER(2)`.
-`123` toggles a symbols layer.
+The layer key cycles abc → ABC (`QWERTYUIOP / ASDFGHJKL_ / ZXCVBNM,;:`) → 123 (`1234567890 /
+!@#$%^&*() / -_=+[]{};:`) → #+= (`'"`~<>?\|/ / ,.;:!$&*() / []{}#%^@=+`) → abc; its label names the
+next layer.
+
+TERM with the keyboard hidden (○): the d-pad edits the line (↑↓ history, ←→ cursor) or, in raw
+mode, sends arrow keys; ✕ brings the keyboard back; ○ leaves TERM. In raw mode L/R send ←/→. In
+line mode R is TAB-complete: the typed text goes to the shell as keys, then TAB, and the local
+line starts empty again (whatever is typed next is appended on ENTER).
+
+![TERM as rendered by the PSP code on the host](img/psp-term.png)

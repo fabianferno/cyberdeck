@@ -128,6 +128,10 @@ int deck_flush(deck_link *l);
  * error, oversize frame or failed authentication (the link is then dead). */
 int deck_recv_frame(deck_link *l, size_t *plain_len);
 
+/* Waits up to timeout_ms for incoming data: 1 = readable, 0 = nothing yet,
+ * -1 = error. Lets a UI loop poll the link without blocking. */
+int deck_poll(deck_link *l, int timeout_ms);
+
 /* Iterate the messages of a frame: 1 = message returned, 0 = end, -1 = malformed. */
 int deck_next_msg(const uint8_t *plain, size_t plain_len, size_t *off, deck_msg *m);
 

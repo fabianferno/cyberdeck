@@ -296,6 +296,23 @@ dead:
     return -1;
 }
 
+int deck_poll(deck_link *l, int timeout_ms)
+{
+    if (l->dead) return -1;
+    fd_set rd;
+    struct timeval tv;
+    FD_ZERO(&rd);
+    FD_SET(l->fd, &rd);
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    int rc = select(l->fd + 1, &rd, NULL, NULL, &tv);
+    if (rc < 0) {
+        l->dead = 1;
+        return -1;
+    }
+    return rc > 0;
+}
+
 int deck_next_msg(const uint8_t *plain, size_t plain_len, size_t *off, deck_msg *m)
 {
     if (*off == plain_len) return 0;

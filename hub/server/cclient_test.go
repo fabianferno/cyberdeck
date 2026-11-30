@@ -112,3 +112,48 @@ func TestCClientHandshakeTimesOut(t *testing.T) {
 		t.Errorf("gave up after %s, want about 5s", d)
 	}
 }
+
+// M6 PSP side: the C TERM client (keyboard, line editor, raw mode, screen
+// apply + ACK) runs a shell on the real hub. Also writes a screenshot of the
+// composed PSP screen to build/term.ppm for humans.
+func TestCTermClientAgainstHub(t *testing.T) {
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("no C compiler")
+	}
+	bin := filepath.Join(t.TempDir(), "host_term")
+	psp := "../../psp/"
+	srcs := []string{"tests/host_term.c", "src/termclient.c", "src/kbd.c", "src/lineedit.c", "src/screen.c",
+		"src/ui.c", "src/render.c", "src/font.c", "src/proto.c", "src/net_tcp.c", "src/rng.c",
+		"src/monocypher/monocypher.c"}
+	args := []string{"-std=c99", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra",
+		"-Werror", "-I" + psp + "src", "-I" + psp + "src/monocypher", "-o", bin}
+	for _, s := range srcs {
+		args = append(args, psp+s)
+	}
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("building host_term: %v\n%s", err, out)
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash (the test uses its TAB completion)")
+	}
+	addr := startServer(t, func(c *Config) {
+		c.Shell = []string{bash, "--norc", "--noprofile"}
+		c.TermFPS = 30
+	})
+	keyFile := filepath.Join(t.TempDir(), "deck.key")
+	os.WriteFile(keyFile, testPSK, 0o600)
+	host, port, _ := net.SplitHostPort(addr)
+	os.MkdirAll("../../build", 0o755)
+	out, err := exec.Command(bin, "-k", keyFile, host, port, "../../build/term.ppm").CombinedOutput()
+	if err != nil {
+		t.Fatalf("host_term: %v\n%s", err, out)
+	}
+	for _, want := range []string{"term open: 60x26", `screen shows "PSP-42"`, `screen shows "raw-5"`,
+		`screen shows "/usr/bin"`, "shell closed: shell exited"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+}
