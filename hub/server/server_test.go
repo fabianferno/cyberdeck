@@ -281,7 +281,7 @@ func TestBenchOnUnopenedChannelGetsAnError(t *testing.T) {
 
 func TestOpeningUnsupportedChannelKindGetsAnError(t *testing.T) {
 	c := dial(t, startServer(t, nil))
-	c.send(1, proto.Open{Kind: proto.KindTerm})
+	c.send(1, proto.Open{Kind: proto.KindChat})
 	_, p := c.next()
 	if n, ok := p.(proto.Notify); !ok || n.Level != proto.LevelErr {
 		t.Fatalf("got %#v, want an error NOTIFY", p)

@@ -14,3 +14,12 @@ psk_file = "deck.key"
 # handshake_burst   = 10      # handshake attempts per IP ...
 # handshake_window  = "10s"   # ... per window
 # max_bench_bytes   = 16777216
+
+# Shell channel (TERM). The shell runs as the user the hub runs as: use an
+# unprivileged "deck" user on EC2, never root.
+# shell     = ["/bin/bash", "-l"]   # default: $SHELL -l
+# term_rows = 26                    # 60 x 26; the PSP draws its line editor/keyboard below
+# term_fps  = 10                    # frames per second at most; tune from the M3 bench numbers
+
+# Every shell action is appended here (JSON lines, mode 0600). Relative to this file.
+# audit_log = "audit.log"

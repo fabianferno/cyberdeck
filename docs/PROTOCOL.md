@@ -97,7 +97,37 @@ frame whose plaintext ends in the middle of a message is a protocol error.
 
 Enumerations: agent state 0 RUN, 1 IDLE, 2 WAIT, 3 FAIL, 4 DONE. NOTIFY level 0 info, 1 warn, 2 err.
 
-Strings are `len u8 + bytes` in font-atlas encoding (ASCII is unchanged; glyphs are 0x80+, see UI.md).
+**INPUT_KEY codes.** Printable ASCII 0x20–0x7E is sent as itself. Others: TAB 0x09, ENTER 0x0D, ESC
+0x1B, BACKSPACE 0x7F, UP 0x80, DOWN 0x81, LEFT 0x82, RIGHT 0x83, HOME 0x84, END 0x85, PGUP 0x86,
+PGDN 0x87, DEL 0x88, INS 0x89. `mods` bits: 0 CTRL, 1 ALT, 2 SHIFT. ^C is `'c'` + CTRL. The hub
+turns these into terminal bytes (arrows follow the program's cursor-key mode); unknown codes are
+ignored.
+
+**INPUT_LINE** is written to the shell followed by CR. To hand the shell a partial line (e.g. before
+TAB completion), the PSP sends the characters as INPUT_KEYs instead.
+
+### TERM channel
+
+`OPEN(kind=TERM)` starts a shell on a PTY (one per connection) sized `60 × term_rows` (hub.toml,
+default 26: the PSP draws its line editor and keyboard in rows 27–32). The hub then streams the
+screen:
+
+- Every frame is `SCREEN_FULL` or `SCREEN_DIFF`, followed in the same frame by `CURSOR`.
+- **One frame in flight.** The hub sends the next frame only after the PSP has ACKed the previous
+  one, and at most `term_fps` per second (default 10). Changes made in the meantime are coalesced:
+  the next frame shows the latest screen, never the states in between.
+- **ACK = the seq the PSP now holds.** After applying a frame the PSP ACKs its seq. If a diff's
+  `base_seq` is not what the PSP holds, the PSP drops it and ACKs the seq it does hold; the hub
+  sees a seq it did not just send and answers with `SCREEN_FULL`. Seq 0 is never used for a frame.
+- The hub sends `SCREEN_FULL` instead of a diff whenever the diff would be larger.
+- When the shell exits the hub sends its final screen, `NOTIFY(warn, "shell exited")`, and closes
+  the channel. `CLOSE` from the PSP hangs up the shell.
+- Every OPEN, CLOSE, INPUT_LINE and INPUT_KEY on a TERM channel is written to the audit log
+  before it is acted on; if the audit log cannot be written the input is refused with an error
+  NOTIFY.
+
+Strings are `len u8 + bytes` in font-atlas encoding (ASCII is unchanged; glyphs are 0x80+, see the
+code table in UI.md, generated with the PSP font by `tools/font/mkfont.py`).
 The hub converts from UTF-8; the PSP never does. Size limits, enforced by both encoder and decoder
 so the PSP can use fixed buffers:
 

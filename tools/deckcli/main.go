@@ -4,6 +4,8 @@
 //
 //	deckcli -addr host:7878 -key deck.key ping  [-n 5] [-interval 1s]
 //	deckcli -addr host:7878 -key deck.key bench [-bytes 262144] [-chunk 1024]
+//	deckcli -addr host:7878 -key deck.key term                 interactive shell (Ctrl-] quits)
+//	deckcli -addr host:7878 -key deck.key term -line < cmds    run lines, print the final screen
 package main
 
 import (
@@ -16,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"time"
 
 	"github.com/fabianferno/cyberdeck/hub/proto"
@@ -39,7 +42,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if fs.NArg() == 0 {
-		return errors.New("missing command: ping or bench")
+		return errors.New("missing command: ping, bench or term")
 	}
 	cmd, rest := fs.Arg(0), fs.Args()[1:]
 
@@ -67,8 +70,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("bench: -bytes or -chunk too large")
 		}
 		op = func(l *link) error { return l.bench(ctx, uint32(*total), uint16(*chunk)) }
+	case "term":
+		sub := flag.NewFlagSet("term", flag.ContinueOnError)
+		lineMode := sub.Bool("line", false, "send stdin lines as INPUT_LINE and print the final screen")
+		settle := sub.Duration("settle", 500*time.Millisecond, "-line: print once no frame has come for this long")
+		if err := sub.Parse(rest); err != nil {
+			return err
+		}
+		op = func(l *link) error { return l.term(ctx, *lineMode, *settle) }
 	default:
-		return fmt.Errorf("unknown command %q: want ping or bench", cmd)
+		return fmt.Errorf("unknown command %q: want ping, bench or term", cmd)
 	}
 
 	psk, err := os.ReadFile(*keyFile)
@@ -96,6 +107,9 @@ type link struct {
 	out     io.Writer
 	start   time.Time
 	pending []proto.Msg
+	size    int // wire size of the frame the next pending message came in
+
+	wmu sync.Mutex // the reader (ACKs) and the input goroutine both send
 }
 
 func dial(ctx context.Context, addr string, psk []byte, timeout time.Duration, out io.Writer) (*link, error) {
@@ -118,6 +132,8 @@ func dial(ctx context.Context, addr string, psk []byte, timeout time.Duration, o
 func ms(d time.Duration) string { return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond)) }
 
 func (l *link) send(ch uint8, msgs ...proto.Payload) error {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
 	var buf []byte
 	var err error
 	for _, m := range msgs {
@@ -125,33 +141,53 @@ func (l *link) send(ch uint8, msgs ...proto.Payload) error {
 			return err
 		}
 	}
-	l.raw.SetWriteDeadline(time.Now().Add(l.timeout))
+	l.raw.SetWriteDeadline(deadline(l.timeout))
 	return l.conn.WriteFrame(buf)
+}
+
+func deadline(d time.Duration) time.Time {
+	if d <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(d)
 }
 
 // next returns the next message from the hub. An error NOTIFY becomes an error.
 func (l *link) next() (uint8, proto.Payload, error) {
-	for len(l.pending) == 0 {
-		l.raw.SetReadDeadline(time.Now().Add(l.timeout))
-		plain, err := l.conn.ReadFrame()
-		if err != nil {
-			return 0, nil, err
-		}
-		// Parse aliases the frame buffer, which the next ReadFrame reuses.
-		if l.pending, err = proto.Parse(append([]byte(nil), plain...)); err != nil {
-			return 0, nil, err
-		}
-	}
-	m := l.pending[0]
-	l.pending = l.pending[1:]
-	p, err := proto.Decode(m.Type, m.Payload)
+	ch, p, _, err := l.nextSized()
 	if err != nil {
 		return 0, nil, err
 	}
 	if n, ok := p.(proto.Notify); ok && n.Level == proto.LevelErr {
-		return m.Chan, nil, fmt.Errorf("hub: %s", n.Text)
+		return ch, nil, fmt.Errorf("hub: %s", n.Text)
 	}
-	return m.Chan, p, nil
+	return ch, p, nil
+}
+
+// nextSized returns the next message and, for the first message of a frame,
+// the frame's size on the wire (0 for the others).
+func (l *link) nextSized() (uint8, proto.Payload, int, error) {
+	for len(l.pending) == 0 {
+		l.raw.SetReadDeadline(deadline(l.timeout))
+		plain, err := l.conn.ReadFrame()
+		if err != nil {
+			return 0, nil, 0, err
+		}
+		l.size = 2 + len(plain) + proto.TagSize
+		// Parse aliases the frame buffer, which the next ReadFrame reuses.
+		if l.pending, err = proto.Parse(append([]byte(nil), plain...)); err != nil {
+			return 0, nil, 0, err
+		}
+	}
+	m := l.pending[0]
+	l.pending = l.pending[1:]
+	size := l.size
+	l.size = 0
+	p, err := proto.Decode(m.Type, m.Payload)
+	if err != nil {
+		return 0, nil, 0, err
+	}
+	return m.Chan, p, size, nil
 }
 
 type rttStats struct{ min, avg, max time.Duration }

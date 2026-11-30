@@ -63,6 +63,32 @@ const (
 	LevelErr  = 2
 )
 
+// INPUT_KEY key codes. Printable ASCII (0x20-0x7E) is sent as itself; with
+// ModCtrl a letter becomes its control code (^C = 'c' + ModCtrl).
+const (
+	KeyTab       = 0x09
+	KeyEnter     = 0x0D
+	KeyEsc       = 0x1B
+	KeyBackspace = 0x7F
+	KeyUp        = 0x80
+	KeyDown      = 0x81
+	KeyLeft      = 0x82
+	KeyRight     = 0x83
+	KeyHome      = 0x84
+	KeyEnd       = 0x85
+	KeyPageUp    = 0x86
+	KeyPageDown  = 0x87
+	KeyDelete    = 0x88
+	KeyInsert    = 0x89
+)
+
+// INPUT_KEY modifier bits.
+const (
+	ModCtrl  = 0x01
+	ModAlt   = 0x02
+	ModShift = 0x04
+)
+
 // Size limits. They are enforced when encoding and when decoding so the PSP
 // can use fixed buffers.
 const (

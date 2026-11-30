@@ -40,11 +40,16 @@ type fileConfig struct {
 	HandshakeBurst   int      `toml:"handshake_burst"`
 	HandshakeWindow  duration `toml:"handshake_window"`
 	MaxBenchBytes    uint32   `toml:"max_bench_bytes"`
+	Shell            []string `toml:"shell"`
+	TermRows         int      `toml:"term_rows"`
+	TermFPS          int      `toml:"term_fps"`
+	AuditLog         string   `toml:"audit_log"`
 }
 
 type config struct {
-	Listen string
-	Server server.Config
+	Listen   string
+	AuditLog string // path, resolved
+	Server   server.Config
 }
 
 // loadConfig reads hub.toml. psk_file is resolved relative to the config file.
@@ -60,18 +65,23 @@ func loadConfig(path string) (config, error) {
 	if fc.PSKFile == "" {
 		return config{}, fmt.Errorf("%s: psk_file is required", path)
 	}
-	keyPath := fc.PSKFile
-	if !filepath.IsAbs(keyPath) {
-		keyPath = filepath.Join(filepath.Dir(path), keyPath)
+	rel := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(filepath.Dir(path), p)
 	}
-	psk, err := readKey(keyPath)
+	psk, err := readKey(rel(fc.PSKFile))
 	if err != nil {
 		return config{}, err
 	}
 	if fc.Listen == "" {
 		fc.Listen = defaultListen
 	}
-	return config{Listen: fc.Listen, Server: server.Config{
+	if fc.AuditLog == "" {
+		fc.AuditLog = "audit.log"
+	}
+	return config{Listen: fc.Listen, AuditLog: rel(fc.AuditLog), Server: server.Config{
 		PSK:              psk,
 		HandshakeTimeout: time.Duration(fc.HandshakeTimeout),
 		IdleTimeout:      time.Duration(fc.IdleTimeout),
@@ -79,6 +89,9 @@ func loadConfig(path string) (config, error) {
 		HandshakeBurst:   fc.HandshakeBurst,
 		HandshakeWindow:  time.Duration(fc.HandshakeWindow),
 		MaxBenchBytes:    fc.MaxBenchBytes,
+		Shell:            fc.Shell,
+		TermRows:         fc.TermRows,
+		TermFPS:          fc.TermFPS,
 	}}, nil
 }
 

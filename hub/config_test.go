@@ -100,3 +100,37 @@ func TestGenKeyWritesPrivate32ByteKeyAndNeverOverwrites(t *testing.T) {
 		t.Error("existing key changed")
 	}
 }
+
+func TestLoadConfigTermAndAuditSettings(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"deck.key": key32,
+		"hub.toml": `
+psk_file = "deck.key"
+shell = ["/bin/bash", "-l"]
+term_rows = 20
+term_fps = 5
+audit_log = "logs/audit.jsonl"
+`,
+	})
+	cfg, err := loadConfig(filepath.Join(dir, "hub.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.Server.Shell, " ") != "/bin/bash -l" || cfg.Server.TermRows != 20 || cfg.Server.TermFPS != 5 {
+		t.Errorf("term settings = %v %d %d", cfg.Server.Shell, cfg.Server.TermRows, cfg.Server.TermFPS)
+	}
+	if cfg.AuditLog != filepath.Join(dir, "logs/audit.jsonl") {
+		t.Errorf("audit log = %q, want it next to hub.toml", cfg.AuditLog)
+	}
+}
+
+func TestLoadConfigDefaultsAuditLogNextToConfig(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"deck.key": key32, "hub.toml": `psk_file = "deck.key"`})
+	cfg, err := loadConfig(filepath.Join(dir, "hub.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuditLog != filepath.Join(dir, "audit.log") {
+		t.Errorf("audit log = %q", cfg.AuditLog)
+	}
+}

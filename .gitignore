@@ -13,3 +13,7 @@ hub.toml
 .env
 
 .DS_Store
+
+# hub runtime files
+audit.log
+*.jsonl

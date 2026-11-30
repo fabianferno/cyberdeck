@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/fabianferno/cyberdeck/hub/audit"
 	"github.com/fabianferno/cyberdeck/hub/server"
 )
 
@@ -49,6 +50,12 @@ func run(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	cfg.Server.Logger = log
+	auditLog, err := audit.Open(cfg.AuditLog)
+	if err != nil {
+		return fmt.Errorf("audit log: %w", err)
+	}
+	defer auditLog.Close()
+	cfg.Server.Audit = auditLog
 	srv, err := server.New(cfg.Server)
 	if err != nil {
 		return err
@@ -59,6 +66,6 @@ func run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("hub listening", "addr", ln.Addr().String())
+	log.Info("hub listening", "addr", ln.Addr().String(), "audit_log", cfg.AuditLog)
 	return srv.Serve(ctx, ln)
 }
