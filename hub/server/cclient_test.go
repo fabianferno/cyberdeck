@@ -1,0 +1,114 @@
+package server
+
+import (
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// buildCClient compiles the PSP's network client (psp/src: proto.c with
+// Monocypher, bench.c, rng.c) for the host. The PSP runs the same C.
+func buildCClient(t *testing.T) string {
+	t.Helper()
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("no C compiler")
+	}
+	bin := filepath.Join(t.TempDir(), "host_bench")
+	psp := "../../psp/"
+	build := exec.Command(cc, "-std=c99", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE", "-O2",
+		"-Wall", "-Wextra", "-Werror", "-I"+psp+"src", "-I"+psp+"src/monocypher",
+		psp+"tests/host_bench.c", psp+"src/proto.c", psp+"src/bench.c", psp+"src/net_tcp.c",
+		psp+"src/rng.c", psp+"src/monocypher/monocypher.c", "-o", bin)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the C client: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func runCClient(t *testing.T, bin, addr string, key []byte, bytes string) (string, error) {
+	t.Helper()
+	keyFile := filepath.Join(t.TempDir(), "deck.key")
+	if err := os.WriteFile(keyFile, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host, port, _ := net.SplitHostPort(addr)
+	out, err := exec.Command(bin, "-k", keyFile, host, port, bytes).CombinedOutput()
+	return string(out), err
+}
+
+// M4 host side: the C client completes the encrypted handshake with the real
+// hub, then pings and runs the bench over the AEAD link.
+func TestCClientEncryptedBenchAgainstHub(t *testing.T) {
+	bin := buildCClient(t)
+	out, err := runCClient(t, bin, startServer(t, nil), testPSK, "20000")
+	if err != nil {
+		t.Fatalf("C client failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "encrypted link up") {
+		t.Errorf("no handshake line:\n%s", out)
+	}
+	if !regexp.MustCompile(`(?m)^RTT ms  min \d+\.\d  avg \d+\.\d  max \d+\.\d  \(10 pings\)$`).MatchString(out) {
+		t.Errorf("no RTT line:\n%s", out)
+	}
+	rows := regexp.MustCompile(`(?m)^ *(\d+) +20000 +(\d+) +\d+\.\d +\d+\.\d +\d+\.\d$`).FindAllStringSubmatch(out, -1)
+	wantFrames := map[string]string{"128": "158", "256": "80", "512": "41", "1024": "21", "1400": "16", "2048": "11", "4096": "6"}
+	if len(rows) != len(wantFrames) {
+		t.Fatalf("%d result rows, want %d:\n%s", len(rows), len(wantFrames), out)
+	}
+	for _, r := range rows {
+		if wantFrames[r[1]] != r[2] {
+			t.Errorf("chunk %s: %s frames, want %s", r[1], r[2], wantFrames[r[1]])
+		}
+	}
+}
+
+func TestCClientWrongKeyFailsHandshake(t *testing.T) {
+	bin := buildCClient(t)
+	bad := append([]byte(nil), testPSK...)
+	bad[0] ^= 1
+	out, err := runCClient(t, bin, startServer(t, nil), bad, "1000")
+	if err == nil || !strings.Contains(out, "handshake failed") {
+		t.Errorf("err = %v, output:\n%s", err, out)
+	}
+}
+
+func TestCClientReportsHubRefusal(t *testing.T) {
+	bin := buildCClient(t)
+	addr := startServer(t, func(c *Config) { c.MaxBenchBytes = 1000 })
+	out, err := runCClient(t, bin, addr, testPSK, "5000")
+	if err == nil || !strings.Contains(out, "bench failed: hub: bench: request outside limits") {
+		t.Errorf("err = %v, output:\n%s", err, out)
+	}
+}
+
+// A peer that accepts but never answers (for example benchhub on the hub's
+// port) must not hang the PSP: the handshake gives up after 5 s.
+func TestCClientHandshakeTimesOut(t *testing.T) {
+	bin := buildCClient(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			time.Sleep(10 * time.Second)
+		}
+	}()
+	start := time.Now()
+	out, err := runCClient(t, bin, ln.Addr().String(), testPSK, "1000")
+	if err == nil || !strings.Contains(out, "handshake failed") {
+		t.Errorf("err = %v, output:\n%s", err, out)
+	}
+	if d := time.Since(start); d < 4*time.Second || d > 8*time.Second {
+		t.Errorf("gave up after %s, want about 5s", d)
+	}
+}

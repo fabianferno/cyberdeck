@@ -40,7 +40,7 @@ static int valid_ipv4(const char *s, size_t n)
 int config_parse(const char *text, size_t len, deck_config *cfg, char *err, size_t err_cap)
 {
     memset(cfg, 0, sizeof *cfg);
-    cfg->port = 7879;
+    cfg->port = 7878;
     cfg->profile = 1;
 
     size_t pos = 0;
@@ -81,6 +81,12 @@ int config_parse(const char *text, size_t len, deck_config *cfg, char *err, size
                 return -1;
             }
             cfg->port = (uint16_t)num;
+        } else if (klen == 10 && memcmp(line, "bench_port", 10) == 0) {
+            if (parse_num(val, vlen, 1, 65535, &num) != 0) {
+                snprintf(err, err_cap, "deck.cfg line %d: bench_port must be 1-65535", line_no);
+                return -1;
+            }
+            cfg->bench_port = (uint16_t)num;
         } else if (klen == 7 && memcmp(line, "profile", 7) == 0) {
             if (parse_num(val, vlen, 1, 10, &num) != 0) {
                 snprintf(err, err_cap, "deck.cfg line %d: profile must be 1-10", line_no);

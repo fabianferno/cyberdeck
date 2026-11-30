@@ -8,15 +8,17 @@ test-go:
 	go vet ./...
 	go test ./...
 
-# Host builds of the PSP's portable C: Monocypher against the Go-generated
-# vectors, and the deck.cfg parser. (The C bench client is exercised by the Go
-# test in tools/benchhub.)
-HOST_CFLAGS := -std=c99 -O2 -Wall -Wextra -Werror
+# Host builds of the PSP's portable C: the self-test (Monocypher, handshake,
+# frames, messages, screen diffs) against the Go-generated vectors, and the
+# deck.cfg parser. (The C network clients are exercised against a real hub by
+# the Go tests in hub/server and tools/benchhub.)
+HOST_CFLAGS := -std=c99 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror
+PSP_PORTABLE := psp/src/proto.c psp/src/screen.c psp/src/rng.c psp/src/selftest.c psp/src/monocypher/monocypher.c
 test-c:
 	@mkdir -p $(BUILD)
-	$(CC) $(HOST_CFLAGS) -Ipsp/src/monocypher -Itest-vectors \
-		psp/tests/host_vectors.c psp/src/monocypher/monocypher.c -o $(BUILD)/host_vectors
-	$(BUILD)/host_vectors
+	$(CC) $(HOST_CFLAGS) -Ipsp/src -Ipsp/src/monocypher -Itest-vectors \
+		psp/tests/host_selftest.c $(PSP_PORTABLE) -o $(BUILD)/host_selftest
+	$(BUILD)/host_selftest
 	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_config.c psp/src/config.c -o $(BUILD)/host_config
 	$(BUILD)/host_config
 

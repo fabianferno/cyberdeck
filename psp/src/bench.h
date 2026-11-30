@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "plat.h"
 #include "proto.h"
 
 #define BENCH_PINGS 10
@@ -24,9 +25,6 @@ typedef struct {
     bench_run_result runs[BENCH_MAX_RUNS];
     char error[64]; /* set when bench_run fails */
 } bench_result;
-
-/* Monotonic microseconds; provided by the platform (PSP or host). */
-uint64_t plat_now_us(void);
 
 /* Called between steps so the UI can show progress; may be NULL. */
 typedef void (*bench_progress_fn)(const char *step);

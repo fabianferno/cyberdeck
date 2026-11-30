@@ -39,27 +39,59 @@ memory stick mounts on the Mac like a drive.
 
 Optional: PSPLink / psplinkusb for loading builds and reading stdout over USB without copying files.
 
-## M3: network bench (plaintext, LAN only)
+## M3 + M4: network bench, plaintext and encrypted
 
-Measures RTT and throughput from the real PSP so frame rate and chunk sizes can be chosen.
+One app (`psp/EBOOT.PBP`, `make psp`) does both. On start it runs the crypto/protocol **self-test**
+(every Go-generated vector, on the device's MIPS CPU) and times the crypto, then waits for a button:
 
-1. On the Mac: `go run ./tools/benchhub` (listens on `:7879`, unencrypted, serves bench data only).
+| Button | What |
+|---|---|
+| ✕ | **Encrypted** bench against the real hub (`host:port`, needs `deck.key`, self-test must pass) |
+| □ | **Plaintext** bench against `tools/benchhub` (`host:bench_port`, LAN only; shown only if `bench_port` is set) |
+| △ | Run the self-test again |
+| ○ | Exit |
+
+Both benches measure 10 pings, then 128 KB at chunk sizes 128 … 4096. Results are shown and appended
+to `PSP/GAME/DECK/bench.txt`, with the mode and (for encrypted runs) the crypto timings.
+
+1. On the Mac, run both servers (two terminals):
+
+   ```sh
+   go run ./hub genkey                    # once: writes deck.key (git-ignored)
+   cp hub/hub.example.toml hub.toml       # once; keep listen = ":7878"
+   go run ./hub -config hub.toml          # encrypted hub on :7878
+   go run ./tools/benchhub                # plaintext bench server on :7879
+   ```
+
    Allow incoming connections if macOS asks.
 2. `make psp` builds `psp/EBOOT.PBP`.
-3. PSP in USB mode: copy `psp/EBOOT.PBP` to `PSP/GAME/DECK/EBOOT.PBP` and create
-   `PSP/GAME/DECK/deck.cfg`:
+3. PSP in USB mode: copy into `PSP/GAME/DECK/`:
+   - `psp/EBOOT.PBP` → `EBOOT.PBP`
+   - the hub's `deck.key` → `deck.key` (exactly 32 bytes; the same file the hub uses)
+   - a `deck.cfg`:
 
    ```
    # host = the Mac's LAN address; profile = which saved network connection (1 = first)
    host=192.168.1.115
-   port=7879
+   port=7878
+   bench_port=7879
    profile=1
    ```
 
-   Comments must be on their own line.
+   Comments must be on their own line. **Changed since the first M3 build:** `port` is now the
+   encrypted hub (default 7878) and benchhub moved to `bench_port`. An old file with `port=7879`
+   makes ✕ fail with "handshake failed … port is not the hub" after 5 s.
 4. On the PSP: create the Wi-Fi connection once under Settings → Network Settings →
    Infrastructure Mode, run ARK Loader if the PSP was powered off, then Game → Memory Stick → Deck.
-5. Results appear on screen and are appended to `PSP/GAME/DECK/bench.txt`.
+5. Check the first screen: `self  N/N vector checks passed` in green. A red FAIL line means the C
+   crypto disagrees with the Go hub on this CPU: stop and report it.
+6. Press □ (plaintext), then ✕ (encrypted). Report both blocks from `bench.txt`.
 
-The PSP's portable C (`proto.c`, `bench.c`, `net_tcp.c`, `config.c`) also builds on the host;
-`make test` runs it against `benchhub`.
+The app also writes `deck.seed` (64 random bytes, refreshed every start) to help seed its RNG; it
+is not secret material you need to manage, but don't share it.
+
+The PSP's portable C (`proto.c`, `bench.c`, `screen.c`, `rng.c`, `selftest.c`, `config.c`,
+`net_tcp.c`) also builds on the host: `make test` runs the self-test and drives the C client against
+both `benchhub` and the real hub (`hub/server/cclient_test.go`). You can run the same client from
+the Mac: `cc -Ipsp/src -Ipsp/src/monocypher psp/tests/host_bench.c psp/src/{proto,bench,net_tcp,rng}.c
+psp/src/monocypher/monocypher.c -o host_bench && ./host_bench -k deck.key 127.0.0.1 7878`.

@@ -1,11 +1,15 @@
-/* psp-deck, milestone 3: network bench.
+/* psp-deck, milestones 3-4: network bench over the encrypted link.
  *
- * Joins Wi-Fi using a saved PSP network connection, connects to the plaintext
- * bench server (tools/benchhub) named in deck.cfg, measures RTT and throughput
- * at several chunk sizes, shows the numbers and appends them to bench.txt.
+ * On start: runs the crypto/protocol self-test (the Go-generated vectors, on
+ * device), times the crypto, loads deck.cfg and deck.key, and joins Wi-Fi
+ * using a saved PSP network connection. Then:
  *
- * This build talks plaintext to a LAN test server only. The real hub link is
- * always encrypted (M4).
+ *   X       encrypted bench against the real hub (host:port, needs deck.key)
+ *   SQUARE  plaintext bench against tools/benchhub (host:bench_port, LAN only)
+ *   TRIANGLE  run the self-test again
+ *   O       exit
+ *
+ * Results are shown and appended to bench.txt next to EBOOT.PBP.
  */
 #include <pspctrl.h>
 #include <pspdebug.h>
@@ -18,12 +22,16 @@
 #include <pspwlan.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "bench.h"
 #include "config.h"
+#include "monocypher.h"
 #include "net_tcp.h"
+#include "rng.h"
+#include "selftest.h"
 
-PSP_MODULE_INFO("DECK", 0, 0, 3);
+PSP_MODULE_INFO("DECK", 0, 0, 4);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER);
 PSP_HEAP_SIZE_KB(4096); /* leave the rest of user memory for the net modules */
 
@@ -38,9 +46,14 @@ PSP_HEAP_SIZE_KB(4096); /* leave the rest of user memory for the net modules */
 
 #define say pspDebugScreenPrintf
 
-static deck_link link_;     /* fixed buffers: keep off the stack */
+static deck_link link_;    /* fixed buffers: keep off the stack */
 static char report[1024];
-static char base_dir[128];  /* directory of EBOOT.PBP, with trailing slash */
+static char base_dir[128]; /* directory of EBOOT.PBP, with trailing slash */
+static uint8_t psk[DECK_PSK_SIZE];
+static int have_key;
+static int selftest_failures = -1;
+static int selftest_checks;
+static char speed[256];
 
 uint64_t plat_now_us(void) { return (uint64_t)sceKernelGetSystemTimeWide(); }
 
@@ -101,6 +114,95 @@ static int load_config(deck_config *cfg, char *err, size_t err_cap)
     return config_parse(text, n, cfg, err, err_cap);
 }
 
+/* deck.key: exactly 32 raw bytes, the same file as the hub's psk_file. */
+static void load_key(void)
+{
+    uint8_t extra;
+    FILE *f = open_in_base("deck.key", "rb");
+    have_key = 0;
+    if (!f) {
+        status(COL_WARN, "key", "deck.key not found: encrypted bench disabled");
+        return;
+    }
+    size_t n = fread(psk, 1, sizeof psk, f);
+    int more = fread(&extra, 1, 1, f) == 1;
+    fclose(f);
+    if (n != sizeof psk || more) {
+        crypto_wipe(psk, sizeof psk);
+        status(COL_ERR, "key", "deck.key must be exactly 32 bytes (copy the hub's file)");
+        return;
+    }
+    have_key = 1;
+    status(COL_DIM, "key", "deck.key loaded");
+}
+
+/* ---- entropy ----
+ * No CSPRNG is reachable from user mode, so mix what we have: scheduler and
+ * timer jitter, wall clock, MAC address, a seed file carried across runs,
+ * and (later) Wi-Fi join timing, button-press timing and network arrival
+ * times. See rng.h for why this is acceptable. */
+
+static void entropy_jitter(int samples)
+{
+    static uint32_t t[256];
+    if (samples > 256) samples = 256;
+    for (int i = 0; i < samples; i++) {
+        uint32_t a = sceKernelGetSystemTimeLow();
+        sceKernelDelayThread(i & 1); /* yield: wake-up latency varies */
+        t[i] = sceKernelGetSystemTimeLow() - a;
+    }
+    rng_mix(t, (size_t)samples * sizeof t[0]);
+}
+
+static void entropy_boot(void)
+{
+    uint8_t mac[8] = {0}, seed[64];
+    time_t now = time(NULL);
+    rng_mix_u64(plat_now_us());
+    rng_mix(&now, sizeof now);
+    sceWlanGetEtherAddr(mac);
+    rng_mix(mac, sizeof mac);
+    entropy_jitter(256);
+
+    /* deck.seed: mix the previous run's seed in, write a fresh one at once. */
+    FILE *f = open_in_base("deck.seed", "rb");
+    if (f) {
+        size_t n = fread(seed, 1, sizeof seed, f);
+        fclose(f);
+        rng_mix(seed, n);
+    }
+    rng_bytes(seed, sizeof seed);
+    f = open_in_base("deck.seed", "wb");
+    if (f) {
+        fwrite(seed, 1, sizeof seed, f);
+        fclose(f);
+    }
+    crypto_wipe(seed, sizeof seed);
+}
+
+/* ---- self-test ---- */
+
+/* Only failures are listed: the full list (~130 lines) does not fit. */
+static void selftest_log(int ok, const char *what)
+{
+    selftest_checks++;
+    if (!ok) status(COL_ERR, "FAIL", what);
+}
+
+static void run_selftest(void)
+{
+    char line[96];
+    selftest_checks = 0;
+    selftest_failures = selftest_run(selftest_log);
+    selftest_speed(speed, sizeof speed);
+    snprintf(line, sizeof line, "%d/%d vector checks passed", selftest_checks - selftest_failures, selftest_checks);
+    status(selftest_failures ? COL_ERR : COL_ACCENT, "self", line);
+    color(COL_DIM);
+    say("%s", speed);
+}
+
+/* ---- network ---- */
+
 static const char *apctl_state_name(int s)
 {
     switch (s) {
@@ -153,6 +255,7 @@ static int wifi_connect(int profile, char *err, size_t err_cap)
             return -1;
         }
         if (state != last) {
+            rng_mix_u64(plat_now_us()); /* radio timing */
             status(COL_DIM, "wifi", apctl_state_name(state));
             last = state;
         }
@@ -177,41 +280,65 @@ static void progress(const char *step)
     status(COL_DIM, "run", step);
 }
 
-static void save_report(const deck_config *cfg, const char *ip, int strength)
+static void save_report(const deck_config *cfg, uint16_t port, const char *mode, const char *ip, int strength)
 {
     FILE *f = open_in_base("bench.txt", "a");
     if (!f) {
         status(COL_WARN, "warn", "could not write bench.txt");
         return;
     }
-    fprintf(f, "--- psp %s -> %s:%u  signal %d%%  %u bytes/run  plaintext\n%s\n", ip, cfg->host,
-            (unsigned)cfg->port, strength, (unsigned)BENCH_BYTES, report);
+    fprintf(f, "--- psp %s -> %s:%u  signal %d%%  %u bytes/run  %s\n%s%s\n", ip, cfg->host, (unsigned)port, strength,
+            (unsigned)BENCH_BYTES, mode, mode[0] == 'e' ? speed : "", report);
     fclose(f);
     status(COL_DIM, "saved", "bench.txt");
 }
 
-static void run_bench(const deck_config *cfg)
+static void run_bench(const deck_config *cfg, int secure)
 {
-    char line[80];
+    char line[96];
     SceNetApctlInfo info;
     char ip[16] = "?";
     int strength = -1;
+    uint16_t port = secure ? cfg->port : cfg->bench_port;
     if (sceNetApctlGetInfo(PSP_NET_APCTL_INFO_IP, &info) == 0) snprintf(ip, sizeof ip, "%s", info.ip);
     if (sceNetApctlGetInfo(PSP_NET_APCTL_INFO_STRENGTH, &info) == 0) strength = info.strength;
 
-    snprintf(line, sizeof line, "%s:%u  (psp %s, signal %d%%)", cfg->host, (unsigned)cfg->port, ip, strength);
+    snprintf(line, sizeof line, "%s:%u %s (psp %s, signal %d%%)", cfg->host, (unsigned)port,
+             secure ? "encrypted" : "PLAINTEXT", ip, strength);
     status(COL_DIM, "hub", line);
 
-    int fd = tcp_connect(cfg->host, cfg->port);
+    int fd = tcp_connect(cfg->host, port);
+    rng_mix_u64(plat_now_us());
     if (fd < 0) {
-        status(COL_ERR, "error", "TCP connect failed: is benchhub running and reachable?");
+        status(COL_ERR, "error", secure ? "TCP connect failed: is the hub running and reachable?"
+                                        : "TCP connect failed: is benchhub running and reachable?");
         return;
     }
-    deck_link_init(&link_, fd);
+    if (secure) {
+        uint8_t seed[DECK_SEED_SIZE];
+        rng_bytes(seed, sizeof seed);
+        uint64_t t0 = plat_now_us();
+        int rc = deck_handshake(&link_, fd, psk, seed);
+        crypto_wipe(seed, sizeof seed);
+        rng_mix_u64(plat_now_us()); /* network arrival time */
+        if (rc != 0) {
+            tcp_close(fd);
+            deck_link_wipe(&link_);
+            status(COL_ERR, "error", "handshake failed: wrong deck.key, or port is not the hub");
+            return;
+        }
+        uint32_t us = (uint32_t)(plat_now_us() - t0);
+        snprintf(line, sizeof line, "handshake %u.%u ms (incl. 1 RTT)", (unsigned)(us / 1000),
+                 (unsigned)(us % 1000 / 100));
+        status(COL_ACCENT, "link", line);
+    } else {
+        deck_link_init_plain(&link_, fd);
+    }
 
     bench_result r;
     int rc = bench_run(&link_, BENCH_BYTES, &r, progress);
     tcp_close(fd);
+    deck_link_wipe(&link_);
     if (rc != 0) {
         status(COL_ERR, "error", r.error);
         return;
@@ -219,22 +346,31 @@ static void run_bench(const deck_config *cfg)
     bench_format(&r, report, sizeof report);
     color(COL_ACCENT);
     say("\n%s\n", report);
-    save_report(cfg, ip, strength);
+    save_report(cfg, port, secure ? "encrypted" : "plaintext", ip, strength);
 }
 
-/* Blocks until X (returns 1) or O (returns 0) is pressed. */
-static int wait_again(void)
+enum { ACT_EXIT, ACT_SECURE, ACT_PLAIN, ACT_SELFTEST };
+
+static int wait_action(const deck_config *cfg, int net_ok)
 {
     SceCtrlData pad;
     unsigned prev = ~0u;
+    int can_secure = net_ok && have_key && selftest_failures == 0;
+    int can_plain = net_ok && cfg && cfg->bench_port;
     color(COL_TEXT);
-    say("\nX: run again    O: exit\n");
+    say("\n");
+    if (can_secure) say("X: encrypted bench (%s:%u)\n", cfg->host, (unsigned)cfg->port);
+    if (can_plain) say("SQUARE: plaintext bench (%s:%u, LAN only)\n", cfg->host, (unsigned)cfg->bench_port);
+    say("TRIANGLE: run self-test again    O: exit\n");
     for (;;) {
         sceCtrlReadBufferPositive(&pad, 1);
         unsigned pressed = pad.Buttons & ~prev;
         prev = pad.Buttons;
-        if (pressed & PSP_CTRL_CROSS) return 1;
-        if (pressed & PSP_CTRL_CIRCLE) return 0;
+        if (pressed) rng_mix_u64(plat_now_us() ^ (uint64_t)pad.Lx << 48 ^ (uint64_t)pad.Ly << 56);
+        if ((pressed & PSP_CTRL_CROSS) && can_secure) return ACT_SECURE;
+        if ((pressed & PSP_CTRL_SQUARE) && can_plain) return ACT_PLAIN;
+        if (pressed & PSP_CTRL_TRIANGLE) return ACT_SELFTEST;
+        if (pressed & PSP_CTRL_CIRCLE) return ACT_EXIT;
         sceKernelDelayThread(20 * 1000);
     }
 }
@@ -243,7 +379,7 @@ static void title(void)
 {
     pspDebugScreenClear();
     color(COL_ACCENT);
-    say("DECK  net bench (M3, plaintext LAN test)\n\n");
+    say("DECK  net bench + crypto self-test (M3/M4)\n\n");
 }
 
 int main(int argc, char **argv)
@@ -255,38 +391,39 @@ int main(int argc, char **argv)
     int thid = sceKernelCreateThread("callbacks", callback_thread, 0x11, 0xFA0, 0, NULL);
     if (thid >= 0) sceKernelStartThread(thid, 0, NULL);
     sceCtrlSetSamplingCycle(0);
-    sceCtrlSetSamplingMode(PSP_CTRL_MODE_DIGITAL);
+    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
     set_base_dir(argc > 0 ? argv[0] : NULL);
     title();
 
-    int ready = 0;
-    if (load_config(&cfg, err, sizeof err) != 0 || net_init(err, sizeof err) != 0) {
-        status(COL_ERR, "error", err);
-    } else {
-        ready = 1;
-    }
+    entropy_boot();
+    run_selftest();
 
-    while (ready) {
+    int have_cfg = load_config(&cfg, err, sizeof err) == 0;
+    if (!have_cfg) status(COL_ERR, "error", err);
+    if (have_cfg) load_key();
+    int net_ok = have_cfg && net_init(err, sizeof err) == 0;
+    if (have_cfg && !net_ok) status(COL_ERR, "error", err);
+    if (selftest_failures) status(COL_ERR, "error", "self-test failed: encrypted link disabled");
+
+    for (;;) {
+        int act = wait_action(have_cfg ? &cfg : NULL, net_ok);
+        if (act == ACT_EXIT) break;
+        title();
+        if (act == ACT_SELFTEST) {
+            run_selftest();
+            continue;
+        }
         int state = 0;
         sceNetApctlGetState(&state);
         if (state != PSP_NET_APCTL_STATE_GOT_IP && wifi_connect(cfg.profile, err, sizeof err) != 0) {
             status(COL_ERR, "error", err);
             sceNetApctlDisconnect();
-        } else {
-            run_bench(&cfg);
+            continue;
         }
-        if (!wait_again()) break;
-        title();
+        entropy_jitter(64);
+        run_bench(&cfg, act == ACT_SECURE);
     }
-    if (!ready) {
-        color(COL_TEXT);
-        say("\nO: exit\n");
-        SceCtrlData pad;
-        do {
-            sceCtrlReadBufferPositive(&pad, 1);
-            sceKernelDelayThread(20 * 1000);
-        } while (!(pad.Buttons & PSP_CTRL_CIRCLE));
-    }
+    crypto_wipe(psk, sizeof psk);
     sceKernelExitGame();
     return 0;
 }

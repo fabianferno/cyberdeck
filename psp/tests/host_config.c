@@ -28,13 +28,16 @@ int main(void)
     expect("profile read", c.profile == 2);
 
     expect("host only parses", parse("host=10.0.0.5", &c) == 0);
-    expect("port defaults to 7879", c.port == 7879);
+    expect("port defaults to 7878 (the hub)", c.port == 7878);
+    expect("bench_port defaults to off", c.bench_port == 0);
     expect("profile defaults to 1", c.profile == 1);
 
     expect("CRLF, spaces and blank lines tolerated", parse("\r\n  host = 10.0.0.5 \r\nport=1\r\n", &c) == 0);
     expect("host trimmed", strcmp(c.host, "10.0.0.5") == 0);
     expect("max-length address fits", parse("host=255.255.255.255", &c) == 0 && strlen(c.host) == 15);
 
+    expect("bench_port read", parse("host=10.0.0.5\nbench_port=7879", &c) == 0 && c.bench_port == 7879);
+    expect("bench_port 0 rejected", parse("host=10.0.0.5\nbench_port=0", &c) != 0);
     expect("missing host rejected", parse("port=7879\n", &c) != 0);
     expect("empty file rejected", parse("", &c) != 0);
     expect("hostname rejected (no DNS yet)", parse("host=hub.example.com", &c) != 0);

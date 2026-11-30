@@ -168,7 +168,8 @@ func runCClient(t *testing.T, addr, bytes string) (string, error) {
 	bin := filepath.Join(t.TempDir(), "host_bench")
 	psp := "../../psp/"
 	build := exec.Command(cc, "-std=c99", "-D_POSIX_C_SOURCE=200809L", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra", "-Werror",
-		"-I"+psp+"src", psp+"tests/host_bench.c", psp+"src/proto.c", psp+"src/bench.c", psp+"src/net_tcp.c", "-o", bin)
+		"-I"+psp+"src", "-I"+psp+"src/monocypher", psp+"tests/host_bench.c", psp+"src/proto.c", psp+"src/bench.c",
+		psp+"src/net_tcp.c", psp+"src/rng.c", psp+"src/monocypher/monocypher.c", "-o", bin)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building the C client: %v\n%s", err, out)
 	}

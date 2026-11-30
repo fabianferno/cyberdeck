@@ -7,12 +7,14 @@
 /* deck.cfg, next to EBOOT.PBP. Plain "key=value" lines; '#' starts a comment.
  *
  *   host=192.168.1.20   hub IPv4 address (required)
- *   port=7879           hub TCP port
+ *   port=7878           hub TCP port (encrypted; needs deck.key)
+ *   bench_port=7879     optional: plaintext tools/benchhub on the same host (LAN only)
  *   profile=1           which saved PSP network connection to use (1 = first)
  */
 typedef struct {
     char host[16];
     uint16_t port;
+    uint16_t bench_port; /* 0 = not configured */
     int profile;
 } deck_config;
 
