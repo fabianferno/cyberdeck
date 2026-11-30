@@ -83,7 +83,7 @@ int bench_run(deck_link *l, uint32_t bytes_per_run, bench_result *r, bench_progr
 
     if (progress) progress("ping x10");
     for (int i = 0; i < BENCH_PINGS; i++) {
-        uint32_t rtt;
+        uint32_t rtt = 0;
         if (ping_once(l, r, (uint32_t)(i + 1), &rtt) != 0) return -1;
         sum += rtt;
         if (i == 0 || rtt < r->rtt_min_us) r->rtt_min_us = rtt;
