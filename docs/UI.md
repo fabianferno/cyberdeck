@@ -46,13 +46,22 @@ Optional: faint 1-px scanline overlay every 2 px (cheap with sceGu; skip if it c
 `◆ ▶ ● ○ ! × ✓ ✕ △ □ ▂ ▄ ▆ Δ ↑ ↓ ← → ─ │ ┌ ┐ └ ┘ ▌ █`. The state symbol always accompanies the color
 (●RUN, !WAIT, ×FAIL, ✓DONE, ○IDLE), so states read on a washed-out screen.
 
+Codes, in that order from 0x80: ◆80 ▶81 ●82 ○83 !84 ×85 ✓86 ✕87 △88 □89 ▂8A ▄8B ▆8C Δ8D ↑8E ↓8F
+←90 →91 ─92 │93 ┌94 ┐95 └96 ┘97 ▌98 █99. Added for terminal output (tree, htop, vim splits):
+├9A ┤9B ┬9C ┴9D ┼9E ░9F ▒A0 ▓A1 ·A2 …A3. The hub maps heavy/double/rounded box variants onto the
+light ones and a few typographic characters (curly quotes, dashes) onto ASCII; anything else
+becomes `?`. ASCII comes from font8x8 (public domain). The font (`psp/src/font.c`) and the hub's
+mapping (`hub/proto/glyphs_gen.go`) are generated together by `tools/font/mkfont.py`; edit the
+glyph art there.
+
 ## Tabs (L/R to switch)
 
 1. **AGENTS (home).** Left: list (name ≤14, state, summary ≤40). Right: details for the selected agent
    (host, uptime, task, 3 most recent events). Rows needing approval use warn_bg. Footer badge "N NEEDS YOU ·
    SELECT" jumps to the oldest pending approval.
-2. **TERM.** Shell on the hub. Line editor row above the keyboard with local echo and a "LINE MODE · LOCAL
-   ECHO" label. The status bar shows `Δ cells`, `KB/s` and `RTT` (keep these; they're the honesty meter).
+2. **TERM.** Shell on the hub. Rows 1–26 are the hub's 60×26 terminal grid; rows 27–32 are local:
+   a label row, the line editor row with local echo ("LINE MODE · LOCAL ECHO"), and the 4-row
+   keyboard. The status bar shows `Δ cells`, `KB/s` and `RTT` (keep these; they're the honesty meter).
 3. **CHAT.** LLM channel; hub word-wraps to 60 cols and streams word chunks.
 4. **LOGS.** Summary line per source; ✕ drills into the full tail (diff-rendered).
 

@@ -19,6 +19,9 @@ test-c:
 	$(CC) $(HOST_CFLAGS) -Ipsp/src -Ipsp/src/monocypher -Itest-vectors \
 		psp/tests/host_selftest.c $(PSP_PORTABLE) -o $(BUILD)/host_selftest
 	$(BUILD)/host_selftest
+	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_render.c psp/src/render.c psp/src/ui.c psp/src/font.c \
+		psp/src/screen.c -o $(BUILD)/host_render
+	$(BUILD)/host_render
 	$(CC) $(HOST_CFLAGS) -Ipsp/src psp/tests/host_config.c psp/src/config.c -o $(BUILD)/host_config
 	$(BUILD)/host_config
 
