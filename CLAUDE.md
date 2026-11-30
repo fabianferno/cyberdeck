@@ -1,7 +1,7 @@
 # CLAUDE.md — psp-deck
 
 You are building a PSP cyberdeck: a PSP homebrew client (C) + a Go hub on EC2. Read `docs/SPEC.md`,
-`docs/PROTOCOL.md` and `docs/UI.md` before writing code.
+`docs/PROTOCOL.md` and `docs/UI.md` before writing code. `docs/HANDOFF.md` has the current status.
 
 ## Hard constraints (do not violate)
 
