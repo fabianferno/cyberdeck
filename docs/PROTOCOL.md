@@ -85,6 +85,7 @@ frame whose plaintext ends in the middle of a message is a protocol error.
 | 0x22 | CURSOR | S→C | col u8, row u8, visible u8 |
 | 0x30 | INPUT_LINE | C→S | len u8, utf8 bytes (≤240) |
 | 0x31 | INPUT_KEY | C→S | key u8, mods u8 (raw mode; arrows, ^C, ESC, TAB…) |
+| 0x32 | MACROS | S→C | n u8, { label, text } × n (strings: len u8 + bytes); see "TERM channel" |
 | 0x40 | AGENT_LIST | S→C | n u8, { id u8, state u8, name_len u8, name, sum_len u8, sum } × n |
 | 0x41 | AGENT_UPDATE | S→C | same as one entry |
 | 0x42 | APPROVAL_REQ | S→C | id u16, agent u8, prod u8, title, n_kv u8, {k, v}×n (strings: len u8 + bytes) |
@@ -125,6 +126,12 @@ screen:
 - When the shell exits the hub sends its final screen, `NOTIFY(warn, "shell exited")`, and closes
   the channel. `CLOSE` from the PSP hangs up the shell; a dropped connection does not (see
   "Sessions").
+- **Macros.** If hub.toml has `[[macro]]` entries, the hub sends `MACROS` on the TERM channel
+  right after a successful OPEN, before the first frame (none if there are no macros; not resent on
+  RESUME: the PSP keeps them). Labels and texts are printable ASCII (checked when hub.toml is
+  loaded). The PSP's △ menu puts a macro's text into the line editor (raw mode: sends it as
+  INPUT_KEYs) and never adds ENTER, so running a macro is an ordinary INPUT_LINE: audited like any
+  other, no message of its own.
 - Every OPEN, CLOSE, INPUT_LINE and INPUT_KEY on a TERM channel is written to the audit log
   before it is acted on; if the audit log cannot be written the input is refused with an error
   NOTIFY.
@@ -137,6 +144,7 @@ so the PSP can use fixed buffers:
 | Field | Max bytes |
 |---|---|
 | INPUT_LINE text, APPROVAL_RESP note, AGENT_CMD cmd | 240 |
+| MACROS entries; label / text | 12; 16 / 120 |
 | NOTIFY text | 60 |
 | Agent name / summary | 14 / 40 |
 | AGENT_LIST entries | 32 |

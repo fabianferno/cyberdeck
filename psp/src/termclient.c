@@ -111,6 +111,10 @@ int tc_on_frame(term_client *t, const uint8_t *plain, size_t n, size_t wire_n)
             t->state = TC_OPEN;
             t->frames++;
             break;
+        case DECK_MACROS:
+            if (deck_parse_macros(m.payload, m.len, t->macros, &t->n_macros) != 0) return TC_ERROR;
+            if (t->menu_sel >= t->n_macros) t->menu_sel = 0;
+            break;
         case DECK_CURSOR:
             if (screen_apply_cursor(&t->scr, m.payload, m.len) != SCREEN_OK) return TC_ERROR;
             break;
@@ -194,8 +198,35 @@ static void activate(term_client *t, kb_key k)
     }
 }
 
+/* Macros menu: the d-pad picks (column-major, 4 per column), ✕ types the
+ * macro into the line editor (raw mode: sends it as keys) without ENTER, so
+ * it can be checked or edited before START runs it. △ or ○ closes. */
+static int menu_buttons(term_client *t, unsigned p)
+{
+    int s = t->menu_sel, n = t->n_macros;
+    if ((p & BTN_UP) && s % TC_MENU_ROWS > 0) s--;
+    if ((p & BTN_DOWN) && s % TC_MENU_ROWS < TC_MENU_ROWS - 1 && s + 1 < n) s++;
+    if ((p & BTN_LEFT) && s >= TC_MENU_ROWS) s -= TC_MENU_ROWS;
+    if (p & BTN_RIGHT) {
+        if (s + TC_MENU_ROWS < n) s += TC_MENU_ROWS;
+        else if ((s / TC_MENU_ROWS + 1) * TC_MENU_ROWS < n) s = n - 1; /* shorter last column */
+    }
+    t->menu_sel = s;
+    if ((p & BTN_CROSS) && s < n) {
+        t->menu = 0;
+        if (tc_type_text(t, t->macros[s].text) != 0) notice(t, "line full", 9);
+    }
+    if (p & (BTN_TRIANGLE | BTN_CIRCLE)) t->menu = 0;
+    return flush(t) == 0 ? TC_OK : TC_ERROR;
+}
+
 int tc_on_buttons(term_client *t, unsigned p)
 {
+    if (t->menu) return menu_buttons(t, p);
+    if (p & BTN_TRIANGLE) {
+        t->menu = 1;
+        return TC_OK;
+    }
     if (t->state == TC_CLOSED && (p & BTN_START)) {
         /* A new shell in the same session. */
         t->state = TC_OPENING;
@@ -290,11 +321,31 @@ static void draw_editor(term_client *t, deck_frame *f)
 
 static const char *hints(const term_client *t)
 {
+    if (t->menu) return t->n_macros ? "\x8e\x8f\x90\x91 PICK \x87INSERT \x88/\x83" "CLOSE" : "\x88/\x83" "CLOSE";
     if (t->kbd_visible)
-        return t->raw ? "\x87KEY \x89" "BKSP \x83HIDE START:ENTER L/R:\x90\x91 SEL:LINE"
-                      : "\x87KEY \x89" "BKSP \x83HIDE START:ENTER L:HIST R:TAB SEL:RAW";
-    return t->raw ? "\x8e\x8f\x90\x91 ARROWS \x87KEYS \x89" "BKSP \x83LEAVE START:ENTER SEL:LINE"
-                  : "\x8e\x8f HIST \x90\x91 CURSOR \x87KEYS \x83LEAVE START:ENTER SEL:RAW";
+        return t->raw ? "\x87KEY \x89" "BKSP \x83HIDE \x88MACRO START:ENTER L/R:\x90\x91 SEL:LINE"
+                      : "\x87KEY \x89" "BKSP \x83HIDE \x88MACRO START:ENTER L:HIST R:TAB SEL:RAW";
+    return t->raw ? "\x8e\x8f\x90\x91 ARROWS \x87KEYS \x88MACRO \x83LEAVE START:ENTER SEL:LINE"
+                  : "\x8e\x8f HIST \x90\x91 CURSOR \x87KEYS \x88MACRO \x83LEAVE START:ENTER SEL:RAW";
+}
+
+/* The macros menu, in the keyboard's rows. */
+static void draw_menu(const term_client *t, deck_frame *f)
+{
+    for (int r = 0; r < TC_MENU_ROWS; r++) ui_fill(f, 0, TC_KBD_ROW + r, DECK_GRID_COLS, A(PAL_FG, PAL_BG));
+    if (t->n_macros == 0) {
+        ui_text(f, 1, TC_KBD_ROW, "no macros on this hub", A(PAL_DIM, PAL_BG));
+        ui_text(f, 1, TC_KBD_ROW + 1, "add [[macro]] label/text entries to hub.toml", A(PAL_FAINT, PAL_BG));
+        return;
+    }
+    for (int i = 0; i < t->n_macros; i++) {
+        int col = (i / TC_MENU_ROWS) * TC_MENU_COL_W, row = TC_KBD_ROW + i % TC_MENU_ROWS;
+        int sel = i == t->menu_sel;
+        uint8_t attr = sel ? DECK_ATTR(PAL_INK, PAL_ACCENT, 1) : A(PAL_FG, PAL_BG);
+        ui_fill(f, col, row, TC_MENU_COL_W - 1, attr);
+        ui_text(f, col, row, sel ? "\x81" : " ", attr);
+        ui_text(f, col + 2, row, t->macros[i].label, attr);
+    }
 }
 
 void tc_compose(term_client *t, deck_frame *f, ui_status *st)
@@ -315,7 +366,26 @@ void tc_compose(term_client *t, deck_frame *f, ui_status *st)
         f->cells[lr][c].ch = G_HLINE;
         f->cells[lr][c].attr = A(PAL_BORDER, PAL_BG);
     }
-    if (t->notice[0] && plat_now_us() < t->notice_until) {
+    if (t->menu) {
+        int c = ui_text(f, 1, lr, " MACROS ", A(PAL_ACCENT, PAL_BG));
+        if (t->n_macros) {
+            /* The selected command, cut to the row. */
+            char shown[DECK_GRID_COLS];
+            int room = DECK_GRID_COLS - c - 2;
+            if (room >= (int)sizeof shown) room = (int)sizeof shown - 1;
+            const char *text = t->macros[t->menu_sel].text;
+            size_t len = strlen(text);
+            if (room > 1 && len > (size_t)room) {
+                memcpy(shown, text, (size_t)room - 1);
+                shown[room - 1] = (char)0xA3; /* … */
+                shown[room] = 0;
+            } else {
+                snprintf(shown, sizeof shown, "%s", text);
+            }
+            c = ui_text(f, c, lr, shown, A(PAL_FG, PAL_BG));
+            ui_text(f, c, lr, " ", A(PAL_FG, PAL_BG));
+        }
+    } else if (t->notice[0] && plat_now_us() < t->notice_until) {
         int c = ui_text(f, 1, lr, " ", A(PAL_WARN, PAL_BG));
         c = ui_text(f, c, lr, t->notice, A(PAL_WARN, PAL_BG));
         ui_text(f, c, lr, " ", A(PAL_WARN, PAL_BG));
@@ -328,6 +398,7 @@ void tc_compose(term_client *t, deck_frame *f, ui_status *st)
                 A(t->raw ? PAL_WARN : PAL_FAINT, PAL_BG));
     }
     draw_editor(t, f);
-    if (t->kbd_visible) kbd_draw(&t->kbd, f, TC_KBD_ROW);
+    if (t->menu) draw_menu(t, f);
+    else if (t->kbd_visible) kbd_draw(&t->kbd, f, TC_KBD_ROW);
     ui_hint_bar(f, hints(t), t->badge);
 }

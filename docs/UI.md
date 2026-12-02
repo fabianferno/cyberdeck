@@ -106,4 +106,11 @@ mode, sends arrow keys; ✕ brings the keyboard back; ○ leaves TERM. In raw mo
 line mode R is TAB-complete: the typed text goes to the shell as keys, then TAB, and the local
 line starts empty again (whatever is typed next is appended on ENTER).
 
+**Macros (△ in TERM, keyboard shown or hidden).** The menu replaces the keyboard rows 29–32: up to
+12 hub-defined entries (`[[macro]]` in hub.toml, sent in `MACROS`) in 3 columns × 4 rows, filled
+column by column; the label row shows the selected entry's full command. D-pad picks (→ from a row
+the next column lacks lands on that column's last entry), ✕ puts the command into the line editor
+at the cursor (raw mode: sends it as keys) and closes the menu; it never presses ENTER, so START
+runs it after a look. △ or ○ closes the menu. With no macros the menu says how to add them.
+
 ![TERM as rendered by the PSP code on the host](img/psp-term.png)

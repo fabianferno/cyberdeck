@@ -201,6 +201,16 @@ static void test_agent_decoders(void)
     expect("decode NOTIFY", v && deck_parse_notify(v->payload, v->payload_len, &level, text) == 0 && level == 1 &&
                                 strcmp(text, "hi") == 0);
 
+    static deck_macro mac[DECK_MAX_MACROS];
+    v = find_vec("MACROS");
+    expect("decode MACROS", v && deck_parse_macros(v->payload, v->payload_len, mac, &n) == 0 && n == 2 &&
+                                strcmp(mac[0].label, "df") == 0 && strcmp(mac[0].text, "df -h") == 0 &&
+                                strcmp(mac[1].label, "up") == 0 && mac[1].text[0] == 0);
+    static const uint8_t many_macros[] = {13};
+    expect("MACROS with 13 entries rejected", deck_parse_macros(many_macros, sizeof many_macros, mac, &n) != 0);
+    static const uint8_t long_label[] = {1, 17};
+    expect("MACROS label over 16 rejected", deck_parse_macros(long_label, sizeof long_label, mac, &n) != 0);
+
     static uint8_t big[2 + 61];
     big[0] = 0, big[1] = 61;
     expect("NOTIFY over 60 bytes rejected", deck_parse_notify(big, sizeof big, &level, text) != 0);

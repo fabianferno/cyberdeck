@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fabianferno/cyberdeck/hub/agents"
+	"github.com/fabianferno/cyberdeck/hub/proto"
 )
 
 // buildCClient compiles the PSP's network client (psp/src: proto.c with
@@ -144,6 +145,8 @@ func TestCTermClientAgainstHub(t *testing.T) {
 	addr := startServer(t, func(c *Config) {
 		c.Shell = []string{bash, "--norc", "--noprofile"}
 		c.TermFPS = 30
+		c.Macros = []proto.Macro{{Label: "who", Text: "whoami"}, {Label: "answer", Text: "echo macro-$((40+2))"},
+			{Label: "disk", Text: "df -h"}, {Label: "procs", Text: "ps aux | head"}, {Label: "logs", Text: "tail -n 20 audit.log"}}
 	})
 	keyFile := filepath.Join(t.TempDir(), "deck.key")
 	os.WriteFile(keyFile, testPSK, 0o600)
@@ -154,7 +157,7 @@ func TestCTermClientAgainstHub(t *testing.T) {
 		t.Fatalf("host_term: %v\n%s", err, out)
 	}
 	for _, want := range []string{"term open: 60x26", `screen shows "PSP-42"`, "resumed the same shell after a reconnect", `screen shows "raw-5"`,
-		`screen shows "/usr/bin"`, "shell closed: shell exited", "new shell after exit"} {
+		`screen shows "/usr/bin"`, `screen shows "macro-42"`, "shell closed: shell exited", "new shell after exit"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("missing %q in output:\n%s", want, out)
 		}

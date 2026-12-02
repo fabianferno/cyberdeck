@@ -69,6 +69,12 @@ func TestLoadConfigRejectsBadInput(t *testing.T) {
 		"unknown setting (typo)":   {"deck.key": key32, "hub.toml": "psk_file = \"deck.key\"\nidle_timeout_secs = 5"},
 		"bad duration":             {"deck.key": key32, "hub.toml": "psk_file = \"deck.key\"\nidle_timeout = \"soon\""},
 		"negative duration":        {"deck.key": key32, "hub.toml": "psk_file = \"deck.key\"\nidle_timeout = \"-5s\""},
+		"macro without text":       {"deck.key": key32, "hub.toml": macroToml("ls", "")},
+		"macro label too long":     {"deck.key": key32, "hub.toml": macroToml(strings.Repeat("l", 17), "ls")},
+		"macro text too long":      {"deck.key": key32, "hub.toml": macroToml("ls", strings.Repeat("x", 121))},
+		"macro not ASCII":          {"deck.key": key32, "hub.toml": macroToml("ls", "echo \u00e9")},
+		"macro control character":  {"deck.key": key32, "hub.toml": macroToml("ls", "ls\\nrm")},
+		"13 macros":                {"deck.key": key32, "hub.toml": "psk_file = \"deck.key\"\n" + strings.Repeat("[[macro]]\nlabel = \"a\"\ntext = \"b\"\n", 13)},
 	}
 	for name, files := range cases {
 		dir := writeFiles(t, files)
@@ -136,5 +142,46 @@ func TestLoadConfigDefaultsAuditLogNextToConfig(t *testing.T) {
 	}
 	if cfg.AuditLog != filepath.Join(dir, "audit.log") {
 		t.Errorf("audit log = %q", cfg.AuditLog)
+	}
+}
+
+func macroToml(label, text string) string {
+	return "psk_file = \"deck.key\"\n[[macro]]\nlabel = \"" + label + "\"\ntext = \"" + text + "\"\n"
+}
+
+func TestLoadConfigReadsMacros(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"deck.key": key32, "hub.toml": `
+psk_file = "deck.key"
+
+[[macro]]
+label = "disk"
+text = "df -h"
+
+[[macro]]
+label = "log"
+text = "tail -n 20 audit.log"
+`})
+	cfg, err := loadConfig(filepath.Join(dir, "hub.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cfg.Server.Macros
+	if len(m) != 2 || m[0].Label != "disk" || m[0].Text != "df -h" || m[1].Text != "tail -n 20 audit.log" {
+		t.Errorf("macros = %+v", m)
+	}
+}
+
+func TestExampleConfigLoads(t *testing.T) {
+	example, err := os.ReadFile("hub.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeFiles(t, map[string]string{"deck.key": key32, "hub.toml": string(example)})
+	cfg, err := loadConfig(filepath.Join(dir, "hub.toml"))
+	if err != nil {
+		t.Fatalf("hub.example.toml: %v", err)
+	}
+	if !cfg.DemoAgents || len(cfg.Server.Macros) == 0 {
+		t.Errorf("example: demo_agents %v, %d macros", cfg.DemoAgents, len(cfg.Server.Macros))
 	}
 }

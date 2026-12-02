@@ -36,10 +36,11 @@ type Config struct {
 
 	// TERM channel. The frame rate stays a setting until the PSP bench
 	// numbers (M3) say what the link sustains.
-	Shell    []string // argv of the shell; default $SHELL -l
-	TermCols int      // 60
-	TermRows int      // 26: content rows 1-26; the PSP's line editor and keyboard use 27-32
-	TermFPS  int      // frames per second at most (10)
+	Shell    []string      // argv of the shell; default $SHELL -l
+	TermCols int           // 60
+	TermRows int           // 26: content rows 1-26; the PSP's line editor and keyboard use 27-32
+	TermFPS  int           // frames per second at most (10)
+	Macros   []proto.Macro // TERM macros menu (△ on the PSP), sent after OPEN(TERM); may be empty
 
 	// A shell outlives its connection by this long, so a PSP that lost
 	// Wi-Fi can RESUME into it (30 min, PROTOCOL.md §5).

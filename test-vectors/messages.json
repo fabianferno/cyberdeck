@@ -84,80 +84,87 @@
     "packed": "310302001b01"
   },
   {
+    "name": "MACROS",
+    "type": 50,
+    "chan": 0,
+    "payload": "02026466056466202d6802757000",
+    "packed": "32000e0002026466056466202d6802757000"
+  },
+  {
     "name": "AGENT_LIST",
     "type": 64,
-    "chan": 0,
+    "chan": 1,
     "payload": "02010002716d026f6b020202636900",
-    "packed": "40000f0002010002716d026f6b020202636900"
+    "packed": "40010f0002010002716d026f6b020202636900"
   },
   {
     "name": "AGENT_UPDATE",
     "type": 65,
-    "chan": 1,
+    "chan": 2,
     "payload": "030302646204646f776e",
-    "packed": "41010a00030302646204646f776e"
+    "packed": "41020a00030302646204646f776e"
   },
   {
     "name": "APPROVAL_REQ",
     "type": 66,
-    "chan": 2,
+    "chan": 3,
     "payload": "0201010103476f3f01035748590178",
-    "packed": "42020f000201010103476f3f01035748590178"
+    "packed": "42030f000201010103476f3f01035748590178"
   },
   {
     "name": "APPROVAL_RESP",
     "type": 67,
-    "chan": 3,
+    "chan": 0,
     "payload": "020101026f6b",
-    "packed": "43030600020101026f6b"
+    "packed": "43000600020101026f6b"
   },
   {
     "name": "AGENT_CMD",
     "type": 68,
-    "chan": 0,
+    "chan": 1,
     "payload": "010772657374617274",
-    "packed": "44000900010772657374617274"
+    "packed": "44010900010772657374617274"
   },
   {
     "name": "APPROVAL_DONE",
     "type": 70,
-    "chan": 1,
+    "chan": 2,
     "payload": "020103",
-    "packed": "46010300020103"
+    "packed": "46020300020103"
   },
   {
     "name": "DETAIL_REQ",
     "type": 69,
-    "chan": 2,
+    "chan": 3,
     "payload": "010201",
-    "packed": "45020300010201"
+    "packed": "45030300010201"
   },
   {
     "name": "NOTIFY",
     "type": 80,
-    "chan": 3,
+    "chan": 0,
     "payload": "01026869",
-    "packed": "5003040001026869"
+    "packed": "5000040001026869"
   },
   {
     "name": "BENCH_REQ",
     "type": 96,
-    "chan": 0,
+    "chan": 1,
     "payload": "000001000004",
-    "packed": "60000600000001000004"
+    "packed": "60010600000001000004"
   },
   {
     "name": "BENCH_DATA",
     "type": 97,
-    "chan": 1,
+    "chan": 2,
     "payload": "aabb",
-    "packed": "61010200aabb"
+    "packed": "61020200aabb"
   },
   {
     "name": "BENCH_DONE",
     "type": 98,
-    "chan": 2,
+    "chan": 3,
     "payload": "",
-    "packed": "62020000"
+    "packed": "62030000"
   }
 ]

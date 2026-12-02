@@ -28,3 +28,22 @@ psk_file = "deck.key"
 # AGENTS tab. Until a real adapter exists, the demo adapter
 # shows five fake agents and raises approvals, to try the PSP's AGENTS tab.
 demo_agents = true
+
+# TERM macros (keep these last: keys after a [[macro]] header belong to it).
+# △ on the PSP opens a menu of these; ✕ puts the text into the line editor (it is
+# not run until you press START). Up to 12; label ≤ 16 and text ≤ 120 printable ASCII characters.
+[[macro]]
+label = "disk"
+text = "df -h"
+
+[[macro]]
+label = "load"
+text = "uptime"
+
+[[macro]]
+label = "top procs"
+text = "ps aux | sort -rk3 | head -n 15"
+
+[[macro]]
+label = "hub audit"
+text = "tail -n 20 audit.log"

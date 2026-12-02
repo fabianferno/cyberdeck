@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -70,6 +71,7 @@ type termView struct {
 	frames     int
 	session    proto.Session
 	sessions   int
+	macros     []proto.Macro
 }
 
 func openTerm(t *testing.T, c *client, ch uint8) *termView {
@@ -109,6 +111,8 @@ func (v *termView) step(t *testing.T) {
 		v.cursor = m
 	case proto.Notify:
 		v.notes = append(v.notes, m.Text)
+	case proto.Macros:
+		v.macros = m.Macros
 	default:
 		t.Fatalf("unexpected %#v", p)
 	}
@@ -364,4 +368,36 @@ func TestResumeMustBeTheFirstMessage(t *testing.T) {
 	c.send(0, proto.Ping{T: 1}, proto.Resume{})
 	c.next() // PONG
 	expectClosed(t, c.raw, 2*time.Second)
+}
+
+func TestTermSendsMacrosBeforeTheFirstFrame(t *testing.T) {
+	macros := []proto.Macro{{Label: "disk", Text: "df -h"}, {Label: "who", Text: "whoami"}}
+	addr, _ := startTermServer(t, func(c *Config) { c.Macros = macros })
+	c := dial(t, addr)
+	c.send(1, proto.Open{Kind: proto.KindTerm})
+	for {
+		ch, p := c.next()
+		switch m := p.(type) {
+		case proto.Session:
+			continue
+		case proto.Macros:
+			if ch != 1 || !reflect.DeepEqual(m.Macros, macros) {
+				t.Fatalf("MACROS on %d: %+v", ch, m)
+			}
+			return
+		default:
+			t.Fatalf("got %T before MACROS", p)
+		}
+	}
+}
+
+func TestTermWithoutMacrosSendsNone(t *testing.T) {
+	addr, _ := startTermServer(t, nil)
+	v := openTerm(t, dial(t, addr), 1)
+	for v.frames == 0 {
+		v.step(t)
+	}
+	if v.macros != nil {
+		t.Fatalf("MACROS sent with no macros configured: %+v", v.macros)
+	}
 }

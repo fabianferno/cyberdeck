@@ -208,6 +208,12 @@ func (ss *shellSession) openTerm(c *session, ch uint8) error {
 	ss.terms[ch] = t
 	ss.mu.Unlock()
 	c.log.Info("term opened", "chan", ch, "session", ss.short())
+	if len(cfg.Macros) > 0 {
+		// Before the streamer starts, so the menu is there with the first frame.
+		if err := c.send(ch, proto.Macros{Macros: cfg.Macros}); err != nil {
+			c.log.Info("sending macros", "err", err)
+		}
+	}
 	ss.wg.Add(1)
 	go func() {
 		defer ss.wg.Done()

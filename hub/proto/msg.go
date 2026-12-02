@@ -20,6 +20,7 @@ const (
 	TypeCursor       = 0x22
 	TypeInputLine    = 0x30
 	TypeInputKey     = 0x31
+	TypeMacros       = 0x32
 	TypeAgentList    = 0x40
 	TypeAgentUpdate  = 0x41
 	TypeApprovalReq  = 0x42
@@ -120,6 +121,9 @@ const (
 	MaxKVValue       = 44
 	MaxNote          = 240
 	MaxCmd           = 240
+	MaxMacros        = 12
+	MaxMacroLabel    = 16
+	MaxMacroText     = 120
 )
 
 var errMalformed = errors.New("proto: malformed message")
@@ -253,6 +257,13 @@ type Cursor struct {
 }
 type InputLine struct{ Text string }
 type InputKey struct{ Key, Mods uint8 }
+
+// Macro is one entry of the TERM macros menu: a label and the command line
+// it puts into the PSP's line editor (printable ASCII).
+type Macro struct{ Label, Text string }
+
+// Macros carries the hub's TERM macros (sent once after OPEN(TERM)).
+type Macros struct{ Macros []Macro }
 type AgentEntry struct {
 	ID, State uint8
 	Name      string
@@ -310,6 +321,7 @@ func (ScreenDiff) Type() uint8   { return TypeScreenDiff }
 func (Cursor) Type() uint8       { return TypeCursor }
 func (InputLine) Type() uint8    { return TypeInputLine }
 func (InputKey) Type() uint8     { return TypeInputKey }
+func (Macros) Type() uint8       { return TypeMacros }
 func (AgentList) Type() uint8    { return TypeAgentList }
 func (AgentUpdate) Type() uint8  { return TypeAgentUpdate }
 func (ApprovalReq) Type() uint8  { return TypeApprovalReq }
@@ -351,6 +363,23 @@ func (m InputLine) AppendPayload(dst []byte) ([]byte, error) {
 	return appendStr(dst, m.Text, MaxInputLine, "input line")
 }
 func (m InputKey) AppendPayload(dst []byte) ([]byte, error) { return append(dst, m.Key, m.Mods), nil }
+
+func (m Macros) AppendPayload(dst []byte) ([]byte, error) {
+	if len(m.Macros) > MaxMacros {
+		return dst, fmt.Errorf("proto: %d macros, limit %d", len(m.Macros), MaxMacros)
+	}
+	dst = append(dst, uint8(len(m.Macros)))
+	var err error
+	for _, e := range m.Macros {
+		if dst, err = appendStr(dst, e.Label, MaxMacroLabel, "macro label"); err != nil {
+			return dst, err
+		}
+		if dst, err = appendStr(dst, e.Text, MaxMacroText, "macro text"); err != nil {
+			return dst, err
+		}
+	}
+	return dst, nil
+}
 
 func (e AgentEntry) appendTo(dst []byte) ([]byte, error) {
 	dst = append(dst, e.ID, e.State)
@@ -476,6 +505,16 @@ func Decode(typ uint8, payload []byte) (Payload, error) {
 		p = InputLine{Text: r.str(MaxInputLine)}
 	case TypeInputKey:
 		p = InputKey{Key: r.u8(), Mods: r.u8()}
+	case TypeMacros:
+		var m Macros
+		n := int(r.u8())
+		if n > MaxMacros {
+			return nil, errMalformed
+		}
+		for i := 0; i < n && !r.bad; i++ {
+			m.Macros = append(m.Macros, Macro{Label: r.str(MaxMacroLabel), Text: r.str(MaxMacroText)})
+		}
+		p = m
 	case TypeAgentList:
 		var m AgentList
 		n := int(r.u8())

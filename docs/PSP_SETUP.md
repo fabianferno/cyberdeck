@@ -108,6 +108,8 @@ Loader if the PSP was powered off, then Game → Memory Stick → Deck.
    Try: type `ls` with the d-pad and ✕, START to run it; L to recall it; SELECT for raw mode and
    run `top` or `vim` (○ hides the keyboard so the d-pad sends arrows); `exit` ends the shell.
    Note the E2E RTT and K/s in the status bar while `ls -la /usr/bin` scrolls.
+   △ opens the macros menu (the example hub.toml has four): pick one with the d-pad, ✕ puts it on
+   the line, START runs it.
 
 TERM controls (keyboard shown / hidden):
 
@@ -120,6 +122,7 @@ TERM controls (keyboard shown / hidden):
 | START | ENTER (send the line) | ENTER |
 | L / R | line mode: history / TAB-complete · raw mode: ← / → | same |
 | SELECT | toggle line / raw mode | same |
+| △ | macros menu | macros menu |
 
 Keyboard layers (the key left of ENTER): abc → ABC → 123 → #+= → abc; every printable ASCII
 character is on one of them. `^C`, `ESC` and `TAB` are on the bottom row.

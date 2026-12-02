@@ -46,6 +46,10 @@ type fileConfig struct {
 	SessionTTL       duration `toml:"session_ttl"`
 	AuditLog         string   `toml:"audit_log"`
 	DemoAgents       bool     `toml:"demo_agents"`
+	Macros           []struct {
+		Label string `toml:"label"`
+		Text  string `toml:"text"`
+	} `toml:"macro"`
 }
 
 type config struct {
@@ -84,6 +88,19 @@ func loadConfig(path string) (config, error) {
 	if fc.AuditLog == "" {
 		fc.AuditLog = "audit.log"
 	}
+	if len(fc.Macros) > proto.MaxMacros {
+		return config{}, fmt.Errorf("%s: %d macros, at most %d", path, len(fc.Macros), proto.MaxMacros)
+	}
+	var macros []proto.Macro
+	for i, m := range fc.Macros {
+		if err := checkMacroField(m.Label, proto.MaxMacroLabel); err != nil {
+			return config{}, fmt.Errorf("%s: macro %d label: %w", path, i+1, err)
+		}
+		if err := checkMacroField(m.Text, proto.MaxMacroText); err != nil {
+			return config{}, fmt.Errorf("%s: macro %d text: %w", path, i+1, err)
+		}
+		macros = append(macros, proto.Macro{Label: m.Label, Text: m.Text})
+	}
 	return config{Listen: fc.Listen, AuditLog: rel(fc.AuditLog), DemoAgents: fc.DemoAgents, Server: server.Config{
 		PSK:              psk,
 		HandshakeTimeout: time.Duration(fc.HandshakeTimeout),
@@ -96,7 +113,22 @@ func loadConfig(path string) (config, error) {
 		TermRows:         fc.TermRows,
 		TermFPS:          fc.TermFPS,
 		SessionTTL:       time.Duration(fc.SessionTTL),
+		Macros:           macros,
 	}}, nil
+}
+
+// checkMacroField accepts 1..max bytes of printable ASCII: macros go into the
+// PSP's line editor, which has no other characters.
+func checkMacroField(s string, max int) error {
+	if s == "" || len(s) > max {
+		return fmt.Errorf("must be 1 to %d characters, found %d", max, len(s))
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7E {
+			return fmt.Errorf("%q: only printable ASCII is allowed", s)
+		}
+	}
+	return nil
 }
 
 // readKey loads a pre-shared key file: exactly 32 raw bytes, the same file

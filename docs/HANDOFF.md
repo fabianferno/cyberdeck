@@ -1,4 +1,4 @@
-# Handoff — state as of 2026-11-30 (fourth session)
+# Handoff — state as of 2026-12-02 (fifth session)
 
 Checkpoint for whoever picks this up next (human or agent: Claude Code, Antigravity, Grok Build). Read `AGENTS.md` first; this file only
 covers what is not obvious from the code and the other docs.
@@ -16,7 +16,7 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 | M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
 | M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
 | M7 agents | **Done except a real adapter.** Adapter interface + manager + **demo adapter** on the hub (`demo_agents = true`); AGENTS channel; PSP AGENTS tab with the approval dialog (hold ✕ 1 s for prod, note, deny, snooze, view), detail view and commands; `deckcli agents`. The C tab is driven against the hub in `make test`. There is no real adapter: the user runs no agents yet (asked 2026-11-30). "QM on Fly.io" in the original spec was not one of theirs and has been removed. |
-| M8 resilience | **Session resume done** (hub keeps the shell for `session_ttl`, PSP reconnects with backoff and RESUMEs; tested with the C client dropping its socket mid-session). Macros (△), snooze: not started. |
+| M8 resilience | **Session resume done** (hub keeps the shell for `session_ttl`, PSP reconnects with backoff and RESUMEs; tested with the C client dropping its socket mid-session). **Macros (△) done** (hub.toml `[[macro]]` → `MACROS` → TERM menu; the C client runs one against the hub in `make test`). Snooze is the approval snooze (START in the dialog, M7). Command history (L) was done in M6. |
 
 `make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
 `pspdev/pspdev`); it builds cleanly as of this commit, with `-Wall -Wextra -Werror`.
@@ -116,6 +116,19 @@ New this session:
   Grok Build's docs (docs.x.ai/build) did not document AGENTS.md or a GROK.md; they mention a
   default-on scanner for `CLAUDE.md`, so Grok should reach AGENTS.md through that pointer. Not
   verified with Grok itself.
+
+New in the fifth session:
+
+- **Resume ordering fix.** The hub woke the resumed shell's streamer before sending SESSION, so a
+  SCREEN_FULL could arrive first (TestTermSurvivesReconnectWithResume failed every run on macOS).
+  Resume is now claim (stop the expiry) → send SESSION → attach.
+- **Macros** (new message `MACROS` 0x32, S→C): the hub holds them in hub.toml (`[[macro]]`, ≤12,
+  label ≤16, text ≤120, printable ASCII) and sends them once after OPEN(TERM); not on RESUME.
+  The PSP's △ menu inserts the text into the line editor and never sends ENTER: a macro runs as an
+  ordinary, audited INPUT_LINE when the user presses START. Kept on the hub (not a file on the
+  Memory Stick) because the commands belong to the server and change without USB.
+  `[[macro]]` must come last in hub.toml (TOML: later keys belong to the table);
+  `TestExampleConfigLoads` guards the example. `deckcli term` ignores MACROS.
 
 ## Environment notes
 

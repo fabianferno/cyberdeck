@@ -387,6 +387,20 @@ int deck_parse_agent_list(const uint8_t *p, size_t n, deck_agent *out, int max, 
     return 0;
 }
 
+int deck_parse_macros(const uint8_t *p, size_t n, deck_macro out[DECK_MAX_MACROS], int *count)
+{
+    rd r = {p, n, 0, 0};
+    int k = rd_u8(&r);
+    if (k > DECK_MAX_MACROS) return -1;
+    for (int i = 0; i < k && !r.bad; i++) {
+        rd_str(&r, DECK_MAX_MACRO_LABEL, out[i].label);
+        rd_str(&r, DECK_MAX_MACRO_TEXT, out[i].text);
+    }
+    if (rd_end(&r) != 0) return -1;
+    *count = k;
+    return 0;
+}
+
 int deck_parse_agent_update(const uint8_t *p, size_t n, deck_agent *out)
 {
     rd r = {p, n, 0, 0};

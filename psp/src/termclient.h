@@ -25,6 +25,8 @@ enum {
 #define TC_LABEL_ROW 27
 #define TC_EDIT_ROW 28
 #define TC_KBD_ROW 29     /* rows 29-32 */
+#define TC_MENU_ROWS 4    /* macros menu: 3 columns x 4 rows in the keyboard's place */
+#define TC_MENU_COL_W 20
 #define TC_PING_IDLE_US (5u * 1000u * 1000u) /* PROTOCOL.md §5 */
 
 enum { TC_OPENING, TC_OPEN, TC_CLOSED };
@@ -55,6 +57,11 @@ typedef struct {
     int resuming; /* RESUME sent, SESSION not yet received */
     uint32_t resumes;
     const char *badge; /* hint-bar badge set by the app (approvals waiting), may be NULL */
+    /* macros menu (△): entries from the hub's MACROS message */
+    deck_macro macros[DECK_MAX_MACROS];
+    int n_macros;
+    int menu;     /* menu open */
+    int menu_sel;
 } term_client;
 
 void tc_init(term_client *t, deck_link *link, uint8_t chan);

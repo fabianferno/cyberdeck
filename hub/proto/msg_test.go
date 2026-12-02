@@ -33,6 +33,8 @@ var msgCases = []struct {
 	{"CURSOR", 0x22, Cursor{Col: 3, Row: 4, Visible: true}, "030401"},
 	{"INPUT_LINE", 0x30, InputLine{Text: "ls -la"}, "06" + "6c73202d6c61"},
 	{"INPUT_KEY", 0x31, InputKey{Key: 0x1b, Mods: 0x01}, "1b01"},
+	{"MACROS", 0x32, Macros{Macros: []Macro{{Label: "df", Text: "df -h"}, {Label: "up", Text: ""}}},
+		"02" + "026466" + "056466202d68" + "027570" + "00"},
 	{"AGENT_LIST", 0x40, AgentList{Agents: []AgentEntry{
 		{ID: 1, State: StateRun, Name: "qm", Summary: "ok"},
 		{ID: 2, State: StateWait, Name: "ci", Summary: ""},
@@ -136,6 +138,9 @@ func TestEncodeEnforcesDeviceLimits(t *testing.T) {
 		"kv value 45":       ApprovalReq{KV: []KV{{"", long(45)}}},
 		"note 241":          ApprovalResp{Note: long(241)},
 		"cmd 241":           AgentCmd{Cmd: long(241)},
+		"too many macros":   Macros{Macros: make([]Macro, MaxMacros+1)},
+		"macro label 17":    Macros{Macros: []Macro{{Label: long(17)}}},
+		"macro text 121":    Macros{Macros: []Macro{{Text: long(121)}}},
 		"screen cell count": ScreenFull{Cols: 2, Rows: 2, Cells: make([]Cell, 3)},
 	}
 	for name, p := range bad {
@@ -168,6 +173,12 @@ func TestDecodeEnforcesDeviceLimits(t *testing.T) {
 	}
 	if _, err := Decode(TypeApprovalReq, mustHex("0201"+"01"+"01"+"00"+"05"+"0000000000"+"0000000000")); err == nil {
 		t.Error("APPROVAL_REQ with 5 KV lines decoded")
+	}
+	if _, err := Decode(TypeMacros, append([]byte{13}, make([]byte, 26)...)); err == nil {
+		t.Error("MACROS with 13 entries decoded")
+	}
+	if _, err := Decode(TypeMacros, append([]byte{1, 0, 121}, make([]byte, 121)...)); err == nil {
+		t.Error("MACROS with a 121-byte text decoded")
 	}
 }
 

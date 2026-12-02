@@ -190,6 +190,37 @@ int main(int argc, char **argv)
     press(BTN_START);
     wait_for("/usr/bin");
 
+    /* Macros: the hub sent five with OPEN(TERM). △ opens the menu, the d-pad
+     * picks (column-major, 4 per column), ✕ puts the text in the line editor
+     * without running it, START runs it. */
+    if (tc.n_macros != 5) die("expected 5 macros from the hub");
+    press(BTN_TRIANGLE);
+    if (!tc.menu) die("triangle did not open the macros menu");
+    press(BTN_DOWN);
+    press(BTN_RIGHT); /* row 1 has no second-column entry: -> "logs" (index 4) */
+    if (tc.menu_sel != 4) die("d-pad did not reach the second column");
+    press(BTN_LEFT);  /* "who", row 0 of the first column */
+    if (tc.menu_sel != 0) die("left did not come back to the first column");
+    press(BTN_DOWN);  /* "answer" */
+    {
+        ui_status mst = {TAB_TERM, LINK_UP, 0, 72, 63, 3, 4, "hub", 0, 0};
+        char path[512];
+        size_t n = strlen(argv[5]);
+        snprintf(path, sizeof path, "%.*s-macros.ppm", (int)(n > 4 ? n - 4 : n), argv[5]);
+        tc_compose(&tc, &frame, &mst);
+        render_init(&rend);
+        render_frame(&rend, fb, FB_STRIDE, &frame);
+        write_ppm(path);
+    }
+    press(BTN_CROSS);
+    if (tc.menu) die("cross did not close the menu");
+    if (strcmp(tc.line.buf, "echo macro-$((40+2))") != 0) die("macro text not in the line editor");
+    press(BTN_START);
+    wait_for("macro-42");
+    press(BTN_TRIANGLE);
+    press(BTN_CIRCLE);
+    if (tc.menu || !tc.kbd_visible) die("circle should close the menu only");
+
     /* Leave a realistic screen for the screenshot. */
     tc_type_text(&tc, "printf '\\342\\224\\214\\342\\224\\200 deck \\342\\224\\200\\342\\224\\220\\n'; ls /");
     press(BTN_START);

@@ -25,6 +25,7 @@ enum {
     DECK_CURSOR = 0x22,
     DECK_INPUT_LINE = 0x30,
     DECK_INPUT_KEY = 0x31,
+    DECK_MACROS = 0x32,
     DECK_AGENT_LIST = 0x40,
     DECK_AGENT_UPDATE = 0x41,
     DECK_APPROVAL_REQ = 0x42,
@@ -56,6 +57,9 @@ enum { DECK_KIND_TERM = 1, DECK_KIND_AGENTS, DECK_KIND_CHAT, DECK_KIND_LOGS, DEC
 #define DECK_MAX_KV_KEY 12
 #define DECK_MAX_KV_VALUE 44
 #define DECK_MAX_NOTE 240
+#define DECK_MAX_MACROS 12
+#define DECK_MAX_MACRO_LABEL 16
+#define DECK_MAX_MACRO_TEXT 120
 
 enum { DECK_DENY = 0, DECK_APPROVE = 1, DECK_SNOOZE = 2 };
 enum { DECK_DETAIL_AGENT = 1, DECK_DETAIL_APPROVAL = 2 };
@@ -177,6 +181,13 @@ int deck_parse_agent_list(const uint8_t *p, size_t n, deck_agent *out, int max, 
 int deck_parse_agent_update(const uint8_t *p, size_t n, deck_agent *out);
 int deck_parse_approval_req(const uint8_t *p, size_t n, deck_approval *out);
 int deck_parse_approval_done(const uint8_t *p, size_t n, uint16_t *id, uint8_t *outcome);
+/* TERM macros menu (MACROS): label and the line it puts into the editor. */
+typedef struct {
+    char label[DECK_MAX_MACRO_LABEL + 1];
+    char text[DECK_MAX_MACRO_TEXT + 1];
+} deck_macro;
+
+int deck_parse_macros(const uint8_t *p, size_t n, deck_macro out[DECK_MAX_MACROS], int *count);
 int deck_parse_notify(const uint8_t *p, size_t n, uint8_t *level, char text[DECK_MAX_NOTIFY + 1]);
 
 void deck_put_approval_resp(deck_link *l, uint8_t chan, uint16_t id, uint8_t decision, const char *note, size_t n);
