@@ -323,9 +323,10 @@ func (s *session) dispatch(ctx context.Context, ch uint8, p proto.Payload) error
 }
 
 // resume reattaches the session the PSP names, or starts a new one, and
-// says which happened. Open shells then get a SCREEN_FULL on this link.
+// says which happened. Open shells then get a SCREEN_FULL on this link,
+// after the SESSION reply (PROTOCOL.md "Sessions").
 func (s *session) resume(id [16]byte) error {
-	ss := s.srv.resume(id, s)
+	ss := s.srv.claim(id)
 	resumed := ss != nil
 	if !resumed {
 		var err error
@@ -340,7 +341,13 @@ func (s *session) resume(id [16]byte) error {
 	s.mu.Lock()
 	s.shell = ss
 	s.mu.Unlock()
-	return s.send(0, proto.Session{SessionID: ss.id, Resumed: resumed})
+	err := s.send(0, proto.Session{SessionID: ss.id, Resumed: resumed})
+	if resumed {
+		// Attach even if the send failed: when this connection ends,
+		// detach restarts the expiry that claim stopped.
+		ss.attach(s)
+	}
+	return err
 }
 
 func (s *session) open(ctx context.Context, ch uint8, kind uint8) error {

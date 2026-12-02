@@ -55,10 +55,10 @@ func (s *Server) newSession(c *session) (*shellSession, error) {
 	return ss, nil
 }
 
-// resume attaches c to the session with this id. A session attached to
-// another connection is taken over: the old link is a dead one the hub has
-// not noticed yet (the PSP only reconnects after losing it).
-func (s *Server) resume(id [16]byte, c *session) *shellSession {
+// claim finds the live session with this id for a RESUME and stops its
+// expiry, so it cannot end while the SESSION reply is written. The caller
+// must then attach a connection (detach restarts the expiry).
+func (s *Server) claim(id [16]byte) *shellSession {
 	s.smu.Lock()
 	ss := s.sessions[id]
 	s.smu.Unlock()
@@ -66,10 +66,26 @@ func (s *Server) resume(id [16]byte, c *session) *shellSession {
 		return nil
 	}
 	ss.mu.Lock()
+	defer ss.mu.Unlock()
 	if ss.ended {
-		ss.mu.Unlock()
 		return nil
 	}
+	if ss.expiry != nil {
+		if !ss.expiry.Stop() {
+			return nil // expire() is already running
+		}
+		ss.expiry = nil
+	}
+	return ss
+}
+
+// attach makes c the session's connection and has every open shell send a
+// SCREEN_FULL on it. It is called after SESSION has been sent on c, so no
+// frame overtakes it. A session attached to another connection is taken
+// over: the old link is a dead one the hub has not noticed yet (the PSP
+// only reconnects after losing it).
+func (ss *shellSession) attach(c *session) {
+	ss.mu.Lock()
 	old := ss.conn
 	ss.conn = c
 	if ss.expiry != nil {
@@ -89,7 +105,6 @@ func (s *Server) resume(id [16]byte, c *session) *shellSession {
 		old.log.Info("connection replaced by a resumed one")
 		old.raw.Close()
 	}
-	return ss
 }
 
 // detach is called when connection c ends. The session lives on for
