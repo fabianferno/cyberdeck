@@ -59,10 +59,15 @@ left the PSP stuck "retrying": `wifi_poll` only called `sceNetApctlConnect` when
 exactly DISCONNECTED, and only on the hub-connect backoff (up to 10 s). Now Wi-Fi is polled every
 0.5 s, a join is (re)started when none is running, when DISCONNECTED 3 s after starting, or after
 20 s stalled (with `sceNetApctlDisconnect` first), the hub is tried as soon as Wi-Fi is back, and
-the hint bar names the stage. The analog stick now drives the d-pad. **Both untested on device.**
+the hint bar names the stage. The analog stick now drives the d-pad.
 
-Still to check on the device: the four fixes above, approvals (hold ✕ on the prod one), the macros
-menu (△ in TERM), raw mode and `top`, the WLAN drop → "link back: same shell".
+Third round: **verified on the device**. With `top` running, WLAN off then on: the PSP dropped
+the link itself, rejoined Wi-Fi (with a new DHCP address), reconnected and RESUMEd the same shell
+9 s after the drop ("link back: same shell"); the audit log shows `session.resume` of the session
+`top` was started in. The analog stick works.
+
+Still to check on the device: the macros menu (△ in TERM), raw mode (SELECT) with `vim`, how the
+thinner font and the narrower keyboard read on the real screen.
 
 Things on the PSP that only hardware can confirm: `select()`-based timeouts (pspdev's libcglue maps
 `select` to `sceNetInetSelect`), `sceRtcGetCurrentClockLocalTime`, d-pad auto-repeat timings
