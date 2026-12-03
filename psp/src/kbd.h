@@ -17,7 +17,8 @@ enum { KB_ABC, KB_UPPER, KB_NUM, KB_SYM, KB_LAYERS };
 
 #define KBD_ROWS 4
 #define KBD_COLS 10
-#define KBD_KEY_W 6 /* cells per key column: 60 / 10 */
+#define KBD_KEY_W 4 /* cells per key column */
+#define KBD_X0 10   /* first column: the 40-column keyboard is centred */
 
 typedef struct {
     int kind; /* KB_* */

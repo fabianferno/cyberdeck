@@ -1,4 +1,4 @@
-# Handoff — state as of 2026-12-02 (fifth session)
+# Handoff — state as of 2026-12-03 (fifth session, first on the device)
 
 Checkpoint for whoever picks this up next (human or agent: Claude Code, Antigravity, Grok Build). Read `AGENTS.md` first; this file only
 covers what is not obvious from the code and the other docs.
@@ -11,8 +11,8 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 |---|---|
 | M1 protocol + crypto in Go | Done. |
 | M2 hub skeleton + deckcli | Done. |
-| M3 PSP net bench | **Code done, not yet run on the PSP.** No numbers yet. |
-| M4 Monocypher on PSP | **Host side done.** `proto.c` does the handshake + AEAD; the self-test passes every vector on the host and the C client runs the bench against the real hub. Not yet run on the PSP or in PPSSPP. |
+| M3 PSP net bench | **Done on the PSP** (2026-12-03); numbers below. |
+| M4 Monocypher on PSP | **Done on the PSP**: self-test passes every vector on the device; encrypted bench runs against the hub. |
 | M5 grid renderer | **Logic done**: font atlas, renderer, status/hint bars, SCREEN_FULL/DIFF apply. Verified on the host (pixel checks + screenshot); the VRAM path in `main.c` is untested on hardware. |
 | M6 shell channel | **Hub side done** (PTY + vt10x + diff streaming + audit log; `deckcli term`). **PSP side done on the host**: `termclient.c` drives a real bash on the hub through the on-screen keyboard in `make test`. The PSP loop in `main.c` is untested on hardware. |
 | M7 agents | **Done except a real adapter.** Adapter interface + manager + **demo adapter** on the hub (`demo_agents = true`); AGENTS channel; PSP AGENTS tab with the approval dialog (hold ✕ 1 s for prod, note, deny, snooze, view), detail view and commands; `deckcli agents`. The C tab is driven against the hub in `make test`. There is no real adapter: the user runs no agents yet (asked 2026-11-30). "QM on Fly.io" in the original spec was not one of theirs and has been removed. |
@@ -21,33 +21,44 @@ Work is on **`main`** (fast-forwarded from `m1-protocol`; both point at the same
 `make test` runs everything that can run without a PSP. `make psp` builds `psp/EBOOT.PBP` (Docker,
 `pspdev/pspdev`); it builds cleanly as of this commit, with `-Wall -Wextra -Werror`.
 
-## Next step: one session on the PSP
+## First device session (2026-12-03, PSP-3000 on venue Wi-Fi, hub on the Mac)
 
-`docs/PSP_SETUP.md` → "Test session" is the whole procedure (hub + benchhub on the Mac, copy
-`EBOOT.PBP` + `deck.key` + `deck.cfg`, then self-test → □ plaintext bench → △ encrypted bench → ✕
-TERM). Bring back: the self-test line and crypto timings, both `bench.txt` blocks, and how TERM
-feels (RTT/K/s in the status bar while output scrolls).
+Verified on hardware: the self-test (every vector passes on the PSP's MIPS CPU), Wi-Fi bring-up,
+both benches, the encrypted handshake, TERM (a real shell, `ls`, TAB completion via R), drawing to
+VRAM. Bench (`bench.txt`, same LAN):
 
-In the same session: the AGENTS tab with the demo agents (PSP_SETUP step 3): does hold-✕ feel
-right, is the dialog readable on the real screen?
+| | RTT avg (min–max) | best KB/s (chunk) | 4096-byte chunks |
+|---|---|---|---|
+| plaintext | 18.2 ms (8.6–59.1) | 350 (1024) | 165 KB/s |
+| encrypted | 15.0 ms (9.1–39.5) | 377 (1400) | 61 KB/s |
 
-Then, in order:
+Crypto on the PSP: X25519 keygen 10.9 ms, handshake math 11.4 ms, AEAD 6.5 MB/s (0.6 ms per 4 KB
+frame): crypto is not a bottleneck. Frames over ~2 KB are slow (4 KB chunks collapse, probably the
+PSP's small TCP receive window); a 60×26 SCREEN_FULL is ~3.1 KB but rare, and diffs are small.
+`term_fps` default raised from 10 to 20 (one frame in flight, so a slower link throttles itself).
 
-1. Set `term_fps` (hub.toml) and, if needed, the bench chunk sizes from the numbers. AGENTS.md says
-   to stop and report after M3: the numbers are what the frame rate depends on.
-2. If the self-test fails on device: the vectors and the Monocypher build are the suspects, not
-   the protocol (it passes byte-for-byte on x86-64 with gcc and clang).
-3. If TERM drawing is slow: it already draws through cached VRAM with one
-   `sceKernelDcacheWritebackAll` per frame; next step would be sceGu with a font texture.
-4. Try a drop: run `top`, switch WLAN off for a few seconds, switch it back: the same shell should
-   come back ("link back: same shell").
+Found on the device and fixed this session (the fixes are built but **not yet re-tested on the PSP**):
 
-Things on the PSP that only hardware can confirm: Wi-Fi bring-up, `select()`-based timeouts (pspdev's
-libcglue maps `select` to `sceNetInetSelect`), drawing to VRAM at `sceGeEdramGetAddr() | 0x40000000`
-after `pspDebugScreenInit`, `sceRtcGetCurrentClockLocalTime` (new `-lpsprtc` link, passes
-fixup-imports), d-pad auto-repeat timings (400 ms, then 70 ms), non-blocking `connect()` with
-`fcntl(O_NONBLOCK)` (pspdev's libcglue maps it to a socket option), drawing via cached VRAM
-(`0x04000000`) shown through the uncached mapping, the auto-reconnect loop.
+- **Empty profile slot**: `sceNetApctlConnect(1)` failed with 0x80110601 (BAD_NETCONF) after the
+  user deleted and re-added the connection: slots are not renumbered while the XMB lists it first.
+  The PSP now falls back to the first slot that holds a connection and prints its name.
+- **No reconnect after WLAN off/on**: the PSP only noticed a dead link through a socket error,
+  which never comes when Wi-Fi goes away. It now treats WLAN off / no IP (checked every 0.5 s) or
+  15 s without a frame as a lost link, then reconnects and RESUMEs.
+- **No approvals in the demo**: unanswered demo approvals expire after 30 min in the manager, but
+  the demo adapter kept them as pending and never raised a new round. It now drops them.
+  SELECT on the AGENTS list with nothing waiting says "no approvals waiting".
+- **Font too bold**: font8x8 has 2-pixel strokes; `mkfont.py` now thins every horizontal run of 2+
+  pixels by one (bold text is still drawn by smearing one pixel right, so it now differs from
+  normal text). **Keyboard too wide**: keys are 4 cells (block of 3 + gap), 40 columns, centred.
+
+Still to check on the device: the four fixes above, approvals (hold ✕ on the prod one), the macros
+menu (△ in TERM), raw mode and `top`, the WLAN drop → "link back: same shell".
+
+Things on the PSP that only hardware can confirm: `select()`-based timeouts (pspdev's libcglue maps
+`select` to `sceNetInetSelect`), `sceRtcGetCurrentClockLocalTime`, d-pad auto-repeat timings
+(400 ms, then 70 ms), non-blocking `connect()` with `fcntl(O_NONBLOCK)`, the auto-reconnect loop.
+The user's PSP clock was set to 2011 (deck.seed's file date): only the status-bar clock cares.
 
 ## Decisions made beyond the original spec
 

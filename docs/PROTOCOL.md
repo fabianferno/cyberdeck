@@ -117,7 +117,7 @@ screen:
 
 - Every frame is `SCREEN_FULL` or `SCREEN_DIFF`, followed in the same frame by `CURSOR`.
 - **One frame in flight.** The hub sends the next frame only after the PSP has ACKed the previous
-  one, and at most `term_fps` per second (default 10). Changes made in the meantime are coalesced:
+  one, and at most `term_fps` per second (default 20). Changes made in the meantime are coalesced:
   the next frame shows the latest screen, never the states in between.
 - **ACK = the seq the PSP now holds.** After applying a frame the PSP ACKs its seq. If a diff's
   `base_seq` is not what the PSP holds, the PSP drops it and ACKs the seq it does hold; the hub
@@ -223,7 +223,7 @@ and the hub sends SCREEN_FULL.
 
 ## 5. Timers (initial values; tune after the M3 bench)
 
-- Max frame rate: 10 fps; min interval between frames is 100 ms.
+- Max frame rate: 20 fps (`term_fps`; set from the PSP bench); min interval between frames is 50 ms.
 - PING every 5 s idle; connection is dead after 15 s without traffic.
 - Reconnect backoff: 1 s, 2 s, 4 s, capped at 10 s. Show "LINK LOST · retrying" in the status bar.
 - Session kept on hub for 30 min after disconnect (`session_ttl`); see "Sessions".

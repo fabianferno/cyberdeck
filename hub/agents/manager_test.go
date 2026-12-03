@@ -233,3 +233,27 @@ func TestDemoRaisesAndReactsToApprovals(t *testing.T) {
 		t.Errorf("detail %q", d)
 	}
 }
+
+func TestDemoRaisesANewRoundAfterItsApprovalsExpire(t *testing.T) {
+	// The manager sweeps once a second; the demo must notice the expiry too,
+	// or it waits forever for answers (seen on the device: an empty AGENTS
+	// tab hours after the hub started).
+	d := &Demo{Start: 10 * time.Millisecond, Every: 50 * time.Millisecond, Tick: 20 * time.Millisecond, TTL: 100 * time.Millisecond}
+	m := NewManager(d)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.Run(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	sawFirst := false
+	for time.Now().Before(deadline) {
+		s := m.Snapshot()
+		if len(s.Approvals) == 2 && s.Approvals[0].ID <= 2 {
+			sawFirst = true
+		}
+		if sawFirst && len(s.Approvals) > 0 && s.Approvals[0].ID > 2 {
+			return // round 2 after round 1 expired unanswered
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no new round after expiry (saw first round: %v): %+v", sawFirst, m.Snapshot())
+}

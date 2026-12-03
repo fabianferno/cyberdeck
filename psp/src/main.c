@@ -245,13 +245,54 @@ static int net_init(char *err, size_t err_cap)
     return 0;
 }
 
+/* The connection slot actually joined; wifi_poll rejoins the same one. */
+static int wifi_profile;
+
+#define PROFILE_SCAN_MAX 24 /* slots are not renumbered when connections are deleted */
+
+/* Picks the saved connection to join: `want` if that slot holds one, else
+ * the first slot that does (deleting and re-adding a connection moves it to
+ * another slot, while the XMB still lists it first). Returns the slot, or
+ * -1 if there are no saved connections. */
+static int pick_profile(int want)
+{
+    char line[96], name[40];
+    int id = -1;
+    if (sceUtilityCheckNetParam(want) == 0) {
+        id = want;
+    } else {
+        for (int i = 1; i <= PROFILE_SCAN_MAX && id < 0; i++)
+            if (sceUtilityCheckNetParam(i) == 0) id = i;
+        if (id < 0) return -1;
+    }
+    netData d;
+    memset(&d, 0, sizeof d);
+    name[0] = 0;
+    if (sceUtilityGetNetParam(id, PSP_NETPARAM_NAME, &d) == 0) {
+        size_t n = 0;
+        for (const char *p = d.asString; *p && n < sizeof name - 1; p++)
+            name[n++] = (*p >= 0x20 && *p <= 0x7E) ? *p : '?';
+        name[n] = 0;
+    }
+    if (id == want) snprintf(line, sizeof line, "connection %d \"%s\"", id, name);
+    else snprintf(line, sizeof line, "connection %d is empty: using %d \"%s\"", want, id, name);
+    status(COL_DIM, "wifi", line);
+    return id;
+}
+
 /* Joins the saved network connection `profile` and waits for an IP address. */
-static int wifi_connect(int profile, char *err, size_t err_cap)
+static int wifi_connect(int want, char *err, size_t err_cap)
 {
     if (!sceWlanGetSwitchState()) {
         snprintf(err, err_cap, "WLAN switch is off");
         return -1;
     }
+    int profile = pick_profile(want);
+    if (profile < 0) {
+        snprintf(err, err_cap, "no saved network connections (Settings > Network Settings)");
+        return -1;
+    }
+    wifi_profile = profile;
     int rc = sceNetApctlConnect(profile);
     if (rc < 0) {
         snprintf(err, err_cap, "connection %d: connect failed (%08X)", profile, (unsigned)rc);
@@ -444,7 +485,8 @@ static int wifi_poll(const deck_config *cfg)
     int state = 0;
     if (sceNetApctlGetState(&state) < 0) return -1;
     if (state == PSP_NET_APCTL_STATE_GOT_IP) return 0;
-    if (state == PSP_NET_APCTL_STATE_DISCONNECTED && sceWlanGetSwitchState()) sceNetApctlConnect(cfg->profile);
+    if (state == PSP_NET_APCTL_STATE_DISCONNECTED && sceWlanGetSwitchState())
+        sceNetApctlConnect(wifi_profile > 0 ? wifi_profile : cfg->profile);
     return -1;
 }
 
@@ -486,11 +528,13 @@ static void run_deck(const deck_config *cfg)
     int fd = -1, link = LINK_DOWN, attempt = 0, tab = TAB_AGENTS;
     unsigned held = 0, repeat_mask = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_SQUARE;
     uint64_t held_since = 0, last_repeat = 0, retry_at = 0;
+    uint64_t last_rx = 0, last_wifi_check = 0; /* liveness: a dead Wi-Fi link raises no socket error */
     uint32_t seen_notice = 0;
 
     if (connect_secure(cfg, &fd, 0) != 0) return;
     if (deck_start(1) != 0) goto out;
     link = LINK_UP;
+    last_rx = plat_now_us();
     seen_notice = agents_.notice_seq;
     sceDisplaySetFrameBuf(vram, FB_STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
     render_init(&rend_);
@@ -509,10 +553,21 @@ static void run_deck(const deck_config *cfg)
                 link = LINK_LOST;
                 break;
             }
-            rng_mix_u64(plat_now_us());
+            last_rx = plat_now_us();
+            rng_mix_u64(last_rx);
         }
         /* Keepalive and RTT for both tabs live in the term client. */
         if (link == LINK_UP && tc_tick(&term_) != TC_OK) link = LINK_LOST;
+        /* With WLAN switched off (or out of range) the socket just goes quiet:
+         * no error ever comes back. Treat a lost IP, or 15 s without a frame
+         * (the term client PINGs every 5 s), as a lost link and reconnect. */
+        if (link == LINK_UP && now - last_wifi_check > 500000u) {
+            int state = 0;
+            last_wifi_check = now;
+            if (!sceWlanGetSwitchState() || sceNetApctlGetState(&state) < 0 || state != PSP_NET_APCTL_STATE_GOT_IP)
+                link = LINK_LOST;
+        }
+        if (link == LINK_UP && now - last_rx > (uint64_t)DECK_IDLE_TIMEOUT_MS * 1000u) link = LINK_LOST;
 
         /* Lost: drop the socket, retry with backoff, resume. */
         if (link == LINK_LOST && fd >= 0) {
@@ -534,6 +589,7 @@ static void run_deck(const deck_config *cfg)
             if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
             if (wifi_poll(cfg) == 0 && connect_secure(cfg, &fd, 1) == 0 && deck_start(1) == 0) {
                 link = LINK_UP;
+                last_rx = plat_now_us();
             } else {
                 if (fd >= 0) tcp_close(fd), deck_link_wipe(&link_);
                 fd = -1;

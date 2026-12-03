@@ -16,11 +16,13 @@ type Demo struct {
 	Start time.Duration // before the first approvals (default 3s)
 	Every time.Duration // after both are answered, new ones this much later (default 45s)
 	Tick  time.Duration // progress and follow-up steps (default 5s)
+	TTL   time.Duration // an unanswered approval expires after this (default 30m)
 
 	mu       sync.Mutex
 	sink     Sink
 	round    int
-	pending  map[string]string // approval key -> agent key
+	pending  map[string]string    // approval key -> agent key
+	deadline map[string]time.Time // approval key -> when the manager expires it
 	progress int
 	later    []func() // follow-ups run on the next tick
 	armed    bool     // the next round is scheduled
@@ -41,6 +43,9 @@ func (d *Demo) defaults() {
 	if d.Tick == 0 {
 		d.Tick = 5 * time.Second
 	}
+	if d.TTL == 0 {
+		d.TTL = 30 * time.Minute
+	}
 }
 
 // set updates an agent and records the event for its detail page. d.mu held.
@@ -60,6 +65,7 @@ func (d *Demo) Run(ctx context.Context, sink Sink) error {
 	d.mu.Lock()
 	d.sink = sink
 	d.pending = map[string]string{}
+	d.deadline = map[string]time.Time{}
 	d.events = map[string][]string{}
 	d.summary = map[string]string{}
 	d.state = map[string]State{}
@@ -84,6 +90,7 @@ func (d *Demo) Run(ctx context.Context, sink Sink) error {
 			d.mu.Lock()
 			d.progress = (d.progress + 7) % 100
 			d.set("qm", Run, fmt.Sprintf("indexing repo %d%%", d.progress))
+			d.dropExpired(time.Now())
 			later := d.later
 			d.later = nil
 			rearm := len(d.pending) == 0 && d.round > 0 && !d.armed
@@ -101,6 +108,21 @@ func (d *Demo) Run(ctx context.Context, sink Sink) error {
 	}
 }
 
+// dropExpired forgets approvals the manager has expired, so the next round
+// is raised instead of waiting forever for answers that cannot come. d.mu held.
+func (d *Demo) dropExpired(now time.Time) {
+	for key, t := range d.deadline {
+		if now.Before(t) {
+			continue
+		}
+		delete(d.deadline, key)
+		if agent, ok := d.pending[key]; ok {
+			delete(d.pending, key)
+			d.set(agent, Idle, "approval timed out")
+		}
+	}
+}
+
 func (d *Demo) raise() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -108,8 +130,10 @@ func (d *Demo) raise() {
 	d.round++
 	r := d.round
 	mig, br := fmt.Sprintf("migration-%d", r), fmt.Sprintf("branches-%d", r)
+	expires := time.Now().Add(d.TTL)
 	d.pending[mig] = "deploy"
 	d.pending[br] = "ci"
+	d.deadline[mig], d.deadline[br] = expires, expires
 	d.set("deploy", Wait, "waiting: approve prod migration")
 	d.sink.Approve(Approval{
 		Key: mig, Agent: "deploy", Prod: true,
@@ -125,7 +149,7 @@ func (d *Demo) raise() {
 			"ALTER TABLE orders ADD COLUMN carrier text;\n" +
 			"CREATE INDEX CONCURRENTLY orders_fulfilled_at ON orders (fulfilled_at);\n\n" +
 			"Staging run: 41 s, no locks over 200 ms.",
-		Expires: time.Now().Add(30 * time.Minute),
+		Expires: expires,
 	})
 	d.set("ci", Wait, "waiting: approve branch cleanup")
 	d.sink.Approve(Approval{
@@ -137,7 +161,7 @@ func (d *Demo) raise() {
 			{"ROLLBACK", "each branch archived as a tag"},
 		},
 		Detail:  "Branches with no commits for 90+ days and no open PR.\nOldest: feature/old-login (412 days).",
-		Expires: time.Now().Add(30 * time.Minute),
+		Expires: expires,
 	})
 }
 
@@ -149,6 +173,7 @@ func (d *Demo) Resolve(ctx context.Context, key string, approve bool, note strin
 		return fmt.Errorf("demo: unknown approval %q", key)
 	}
 	delete(d.pending, key)
+	delete(d.deadline, key)
 	suffix := ""
 	if note != "" {
 		suffix = " (" + note + ")"

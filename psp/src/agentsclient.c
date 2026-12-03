@@ -243,7 +243,10 @@ int ac_on_buttons(agents_client *a, unsigned p, unsigned held)
                 start_edit(a, AC_COMMAND, "");
             }
         }
-        if (p & BTN_SELECT) open_dialog(a, 0); /* oldest pending approval */
+        if (p & BTN_SELECT) { /* oldest pending approval */
+            if (a->n_queue > 0) open_dialog(a, 0);
+            else notice(a, 0, "no approvals waiting");
+        }
         if (p & (BTN_L | BTN_R)) return AC_TO_TERM;
         if (p & BTN_CIRCLE) return AC_LEAVE;
         break;

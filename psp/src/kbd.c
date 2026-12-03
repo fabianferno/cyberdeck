@@ -78,9 +78,10 @@ void kbd_next_layer(deck_kbd *k) { k->layer = (k->layer + 1) % KB_LAYERS; }
 static void draw_key(deck_frame *f, int row, int col0, int width, const char *label, int selected, uint8_t fg)
 {
     uint8_t attr = selected ? DECK_ATTR(PAL_INK, PAL_ACCENT, 1) : DECK_ATTR(fg, PAL_BG, 0);
-    int x = col0 * KBD_KEY_W, w = width * KBD_KEY_W;
+    /* A key is a block of w - 1 cells; the last cell is the gap to the next. */
+    int x = KBD_X0 + col0 * KBD_KEY_W, w = width * KBD_KEY_W - 1;
     ui_fill(f, x, row, w, attr);
-    if (!selected) ui_bg(f, x + 1, row, w - 2, PAL_BORDER);
+    if (!selected) ui_bg(f, x, row, w, PAL_BORDER);
     int n = (int)strlen(label);
     ui_text(f, x + (w - n) / 2, row, label, attr);
 }

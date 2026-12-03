@@ -39,7 +39,7 @@ type Config struct {
 	Shell    []string      // argv of the shell; default $SHELL -l
 	TermCols int           // 60
 	TermRows int           // 26: content rows 1-26; the PSP's line editor and keyboard use 27-32
-	TermFPS  int           // frames per second at most (10)
+	TermFPS  int           // frames per second at most (20: from the PSP bench, docs/HANDOFF.md)
 	Macros   []proto.Macro // TERM macros menu (△ on the PSP), sent after OPEN(TERM); may be empty
 
 	// A shell outlives its connection by this long, so a PSP that lost
@@ -76,7 +76,7 @@ func (c *Config) setDefaults() {
 		c.TermRows = 26
 	}
 	if c.TermFPS == 0 {
-		c.TermFPS = 10
+		c.TermFPS = 20
 	}
 	def(&c.SessionTTL, 30*time.Minute)
 	if c.Logger == nil {
