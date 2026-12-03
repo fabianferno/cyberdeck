@@ -435,6 +435,8 @@ static void run_bench(const deck_config *cfg, int secure)
 
 /* ---- TERM ---- */
 
+#define STICK_DEAD_ZONE 80 /* of 127 */
+
 static unsigned read_buttons(void)
 {
     SceCtrlData pad;
@@ -452,6 +454,15 @@ static unsigned read_buttons(void)
     if (p & PSP_CTRL_RTRIGGER) b |= BTN_R;
     if (p & PSP_CTRL_START) b |= BTN_START;
     if (p & PSP_CTRL_SELECT) b |= BTN_SELECT;
+    /* The analog stick acts as the d-pad (same auto-repeat when held). Only
+     * the dominant axis counts, so a diagonal push does not move twice; the
+     * dead zone is wide because worn PSP sticks drift. */
+    int dx = (int)pad.Lx - 128, dy = (int)pad.Ly - 128;
+    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    if (ax > STICK_DEAD_ZONE || ay > STICK_DEAD_ZONE) {
+        if (ax >= ay) b |= dx < 0 ? BTN_LEFT : BTN_RIGHT;
+        else b |= dy < 0 ? BTN_UP : BTN_DOWN;
+    }
     return b;
 }
 
@@ -478,15 +489,45 @@ static void platform_status(ui_status *st)
     st->path = NULL;
 }
 
+/* What the reconnect is waiting for, shown in the hint bar while the link
+ * is down, so a stuck reconnect says where it is stuck. */
+static char link_why[40];
+static uint64_t join_started; /* 0: no join in progress */
+
+#define WIFI_JOIN_STALL_US (20u * 1000u * 1000u)
+
 /* Wi-Fi without blocking or printing: 0 when there is an IP address;
- * otherwise starts (re)joining and returns -1 so the caller retries later. */
+ * otherwise starts or restarts joining and returns -1 so the caller polls
+ * again. After the WLAN switch is toggled the stack can report an error, or
+ * sit in a join that never finishes, so both restart the join. */
 static int wifi_poll(const deck_config *cfg)
 {
-    int state = 0;
-    if (sceNetApctlGetState(&state) < 0) return -1;
-    if (state == PSP_NET_APCTL_STATE_GOT_IP) return 0;
-    if (state == PSP_NET_APCTL_STATE_DISCONNECTED && sceWlanGetSwitchState())
-        sceNetApctlConnect(wifi_profile > 0 ? wifi_profile : cfg->profile);
+    int state = PSP_NET_APCTL_STATE_DISCONNECTED;
+    uint64_t now = plat_now_us();
+    if (!sceWlanGetSwitchState()) {
+        snprintf(link_why, sizeof link_why, "WLAN SWITCH OFF");
+        join_started = 0;
+        return -1;
+    }
+    if (sceNetApctlGetState(&state) < 0) state = PSP_NET_APCTL_STATE_DISCONNECTED;
+    if (state == PSP_NET_APCTL_STATE_GOT_IP) {
+        join_started = 0;
+        return 0;
+    }
+    /* A join just started can still read DISCONNECTED for a moment: give it
+     * 3 s before treating DISCONNECTED as "the join failed". */
+    if (join_started == 0 || now - join_started > WIFI_JOIN_STALL_US ||
+        (state == PSP_NET_APCTL_STATE_DISCONNECTED && now - join_started > 3000000u)) {
+        sceNetApctlDisconnect();
+        int rc = sceNetApctlConnect(wifi_profile > 0 ? wifi_profile : cfg->profile);
+        join_started = now;
+        if (rc < 0) snprintf(link_why, sizeof link_why, "WIFI JOIN FAILED %08X", (unsigned)rc);
+        else snprintf(link_why, sizeof link_why, "WIFI JOINING");
+        return -1;
+    }
+    snprintf(link_why, sizeof link_why, "WIFI %s", apctl_state_name(state));
+    for (char *p = link_why; *p; p++)
+        if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
     return -1;
 }
 
@@ -529,6 +570,8 @@ static void run_deck(const deck_config *cfg)
     unsigned held = 0, repeat_mask = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_SQUARE;
     uint64_t held_since = 0, last_repeat = 0, retry_at = 0;
     uint64_t last_rx = 0, last_wifi_check = 0; /* liveness: a dead Wi-Fi link raises no socket error */
+    uint64_t last_wifi_poll = 0;
+    int wifi_ok = 0;
     uint32_t seen_notice = 0;
 
     if (connect_secure(cfg, &fd, 0) != 0) return;
@@ -567,7 +610,12 @@ static void run_deck(const deck_config *cfg)
             if (!sceWlanGetSwitchState() || sceNetApctlGetState(&state) < 0 || state != PSP_NET_APCTL_STATE_GOT_IP)
                 link = LINK_LOST;
         }
-        if (link == LINK_UP && now - last_rx > (uint64_t)DECK_IDLE_TIMEOUT_MS * 1000u) link = LINK_LOST;
+        /* Fresh clock: last_rx is stamped after `now` was read at the top of
+         * the loop, and now - last_rx would wrap (unsigned) to a huge value. */
+        if (link == LINK_UP) {
+            uint64_t t = plat_now_us();
+            if (t > last_rx && t - last_rx > (uint64_t)DECK_IDLE_TIMEOUT_MS * 1000u) link = LINK_LOST;
+        }
 
         /* Lost: drop the socket, retry with backoff, resume. */
         if (link == LINK_LOST && fd >= 0) {
@@ -576,21 +624,39 @@ static void run_deck(const deck_config *cfg)
             fd = -1;
             attempt = 0;
             retry_at = now + backoff_us(0);
+            wifi_ok = 0;
+            snprintf(link_why, sizeof link_why, "LINK LOST");
         }
-        if (link == LINK_LOST && now >= retry_at) {
+        /* Wi-Fi is checked every 0.5 s (cheap, never blocks); only the hub
+         * connection, which can block for seconds, waits for the backoff.
+         * When Wi-Fi comes back the hub is tried at once. */
+        if (link == LINK_LOST && now - last_wifi_poll > 500000u) {
+            int was_ok = wifi_ok;
+            last_wifi_poll = now;
+            wifi_ok = wifi_poll(cfg) == 0;
+            if (wifi_ok && !was_ok) retry_at = now;
+        }
+        if (link == LINK_LOST && wifi_ok && now >= retry_at) {
             /* Show "connecting" before the attempt, which can block for a few
              * seconds (connect timeout, handshake). */
             ui_status st;
             memset(&st, 0, sizeof st);
             platform_status(&st);
             st.link = LINK_CONNECTING;
+            snprintf(link_why, sizeof link_why, "CONNECTING TO HUB");
             if (tab == TAB_TERM) tc_compose(&term_, &frame_, &st);
             else ac_compose(&agents_, &frame_, &st);
+            ui_hint_bar(&frame_, link_why, NULL);
             if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
-            if (wifi_poll(cfg) == 0 && connect_secure(cfg, &fd, 1) == 0 && deck_start(1) == 0) {
+            if (connect_secure(cfg, &fd, 1) != 0) {
+                snprintf(link_why, sizeof link_why, "HUB NOT REACHABLE (TRY %d)", attempt + 1);
+            } else if (deck_start(1) != 0) {
+                snprintf(link_why, sizeof link_why, "RESUME FAILED (TRY %d)", attempt + 1);
+            } else {
                 link = LINK_UP;
                 last_rx = plat_now_us();
-            } else {
+            }
+            if (link != LINK_UP) {
                 if (fd >= 0) tcp_close(fd), deck_link_wipe(&link_);
                 fd = -1;
                 attempt++;
@@ -630,7 +696,9 @@ static void run_deck(const deck_config *cfg)
         } else if (pressed & BTN_CIRCLE) {
             break; /* give up on the link; the hub keeps the shell for session_ttl */
         } else if (pressed & BTN_CROSS) {
-            retry_at = now; /* retry now */
+            retry_at = now; /* retry now, rejoining Wi-Fi too */
+            join_started = 0;
+            last_wifi_poll = 0;
         }
 
         /* Agent notices also show in TERM. */
@@ -650,7 +718,11 @@ static void run_deck(const deck_config *cfg)
         } else {
             ac_compose(&agents_, &frame_, &st);
         }
-        if (link != LINK_UP) ui_hint_bar(&frame_, "\x87 RETRY NOW  \x83 LEAVE (THE SHELL KEEPS RUNNING)", NULL);
+        if (link != LINK_UP) {
+            char hint[96]; /* the hint bar shows the first 60 */
+            snprintf(hint, sizeof hint, "%s  \x87RETRY NOW \x83LEAVE", link_why);
+            ui_hint_bar(&frame_, hint, NULL);
+        }
         if (render_frame(&rend_, fb, FB_STRIDE, &frame_)) sceKernelDcacheWritebackAll();
         sceDisplayWaitVblankStart();
     }

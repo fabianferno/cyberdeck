@@ -127,7 +127,9 @@ TERM controls (keyboard shown / hidden):
 Keyboard layers (the key left of ENTER): abc → ABC → 123 → #+= → abc; every printable ASCII
 character is on one of them. `^C`, `ESC` and `TAB` are on the bottom row.
 
-If the link drops, the status bar shows LINK LOST / CONNECTING and the PSP retries by itself (1 s,
+If the link drops, the status bar shows LINK LOST / CONNECTING, the hint bar says what the
+reconnect is waiting for (WLAN SWITCH OFF, WIFI JOINING / SCANNING / GETTING IP, HUB NOT
+REACHABLE, RESUME FAILED), and the PSP retries by itself (1 s,
 2 s, 4 s, then every 10 s; ✕ retries at once). On reconnect it RESUMEs the **same shell**, which kept
 running on the hub ("link back: same shell"), and AGENTS is refreshed. ○ while the link is down
 goes back to the menu; the shell stays on the hub for `session_ttl` (30 min), and so it does when

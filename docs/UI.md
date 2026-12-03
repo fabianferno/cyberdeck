@@ -96,6 +96,9 @@ spans columns 1–58 so a 44-character value fits beside its key.
 | SELECT | jump to approval | toggle raw mode | — |
 | START | menu | send line (ENTER) | snooze |
 
+The analog stick works as the d-pad everywhere (dominant axis only, wide dead zone, same
+auto-repeat when held).
+
 Keyboard layout (10 columns): `qwertyuiop / asdfghjkl- / zxcvbnm|/. / TAB ESC ^C ↑ SPACE(3) 123 ENTER(2)`.
 The layer key cycles abc → ABC (`QWERTYUIOP / ASDFGHJKL_ / ZXCVBNM,;:`) → 123 (`1234567890 /
 !@#$%^&*() / -_=+[]{};:`) → #+= (`'"`~<>?\|/ / ,.;:!$&*() / []{}#%^@=+`) → abc; its label names the

@@ -52,6 +52,15 @@ Found on the device and fixed this session (the fixes are built but **not yet re
   pixels by one (bold text is still drawn by smearing one pixel right, so it now differs from
   normal text). **Keyboard too wide**: keys are 4 cells (block of 3 + gap), 40 columns, centred.
 
+Second round on the device (same day): approvals (hold ✕ on prod, ○ deny) and TERM (`ls`,
+`clear`, `top`) **work**. The first liveness fix dropped the link on every frame (`now - last_rx`
+with `last_rx` stamped after `now`: unsigned wrap); fixed with a fresh clock. WLAN off/on then
+left the PSP stuck "retrying": `wifi_poll` only called `sceNetApctlConnect` when the state read
+exactly DISCONNECTED, and only on the hub-connect backoff (up to 10 s). Now Wi-Fi is polled every
+0.5 s, a join is (re)started when none is running, when DISCONNECTED 3 s after starting, or after
+20 s stalled (with `sceNetApctlDisconnect` first), the hub is tried as soon as Wi-Fi is back, and
+the hint bar names the stage. The analog stick now drives the d-pad. **Both untested on device.**
+
 Still to check on the device: the four fixes above, approvals (hold ✕ on the prod one), the macros
 menu (△ in TERM), raw mode and `top`, the WLAN drop → "link back: same shell".
 
